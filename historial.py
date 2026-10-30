@@ -1,0 +1,132 @@
+"""Historial local de las noticias que ya ha mostrado el radar."""
+
+import json
+import os
+from datetime import datetime, timedelta, timezone
+
+import fuentes
+
+
+DIAS_HISTORIAL = 90
+RUTA_POR_DEFECTO = os.path.join("datos", "historial.json")
+
+
+def nuevo():
+    """Devuelve un historial vacío con el formato actual."""
+    return {"version": 1, "noticias": []}
+
+
+def _renombrar_corrupto(ruta):
+    """Aparta un historial corrupto para no perderlo ni sobrescribirlo."""
+    marca = datetime.now().strftime("%Y%m%d-%H%M%S")
+    directorio = os.path.dirname(ruta) or "."
+    destino = os.path.join(directorio, f"historial.corrupto-{marca}.json")
+    try:
+        os.replace(ruta, destino)
+    except OSError as error:
+        print(
+            f"Aviso: no se pudo renombrar el historial corrupto '{ruta}': "
+            f"{error}"
+        )
+        return
+    print(
+        f"Aviso: el historial '{ruta}' estaba corrupto; se ha movido a "
+        f"'{destino}'."
+    )
+
+
+def cargar(ruta):
+    """Carga el historial; si no existe o está corrupto, devuelve uno vacío.
+
+    No crea el archivo ni su carpeta: eso solo ocurre al guardar. Así,
+    --no-guardar nunca deja un historial nuevo por accidente.
+    """
+    try:
+        with open(ruta, encoding="utf-8") as archivo:
+            datos = json.load(archivo)
+    except FileNotFoundError:
+        return nuevo()
+    except json.JSONDecodeError as error:
+        print(f"Aviso: el historial '{ruta}' no es un JSON válido: {error}.")
+        _renombrar_corrupto(ruta)
+        return nuevo()
+    except OSError as error:
+        print(f"Aviso: no se pudo leer el historial '{ruta}': {error}")
+        return nuevo()
+
+    if not isinstance(datos, dict) or not isinstance(datos.get("noticias"), list):
+        print(f"Aviso: el historial '{ruta}' no tiene el formato esperado.")
+        _renombrar_corrupto(ruta)
+        return nuevo()
+
+    return datos
+
+
+def esta_vista(noticia, registro):
+    """Indica si la noticia coincide por enlace o título con el historial."""
+    enlace = fuentes.clave_enlace(noticia["enlace"])
+    titulo = fuentes.clave_titulo(noticia["titulo"])
+
+    for entrada in registro["noticias"]:
+        if not isinstance(entrada, dict):
+            continue
+        if (
+            entrada.get("clave_enlace") == enlace
+            or entrada.get("clave_titulo") == titulo
+        ):
+            return True
+
+    return False
+
+
+def registrar(registro, noticia):
+    """Añade al historial en memoria una noticia que se acaba de mostrar."""
+    registro["noticias"].append(
+        {
+            "clave_enlace": fuentes.clave_enlace(noticia["enlace"]),
+            "clave_titulo": fuentes.clave_titulo(noticia["titulo"]),
+            "titulo": noticia["titulo"],
+            "fuente": noticia["fuente"],
+            "categoria": noticia["categoria"],
+            "visto": datetime.now(timezone.utc).isoformat(),
+        }
+    )
+
+
+def purgar(registro, dias=DIAS_HISTORIAL):
+    """Descarta entradas con más de `dias` días o con fecha ilegible."""
+    limite = datetime.now(timezone.utc) - timedelta(days=dias)
+    recientes = []
+
+    for entrada in registro["noticias"]:
+        if not isinstance(entrada, dict):
+            continue
+        try:
+            visto = datetime.fromisoformat(entrada["visto"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if visto.tzinfo is None:
+            visto = visto.replace(tzinfo=timezone.utc)
+        if visto >= limite:
+            recientes.append(entrada)
+
+    registro["noticias"] = recientes
+
+
+def guardar(registro, ruta):
+    """Purga y escribe el historial usando un temporal y os.replace."""
+    purgar(registro)
+
+    directorio = os.path.dirname(ruta) or "."
+    temporal = ruta + ".tmp"
+    try:
+        os.makedirs(directorio, exist_ok=True)
+        with open(temporal, "w", encoding="utf-8") as archivo:
+            json.dump(registro, archivo, ensure_ascii=False, indent=2)
+        os.replace(temporal, ruta)
+    except OSError as error:
+        print(f"No se pudo guardar el historial '{ruta}': {error}")
+        try:
+            os.remove(temporal)
+        except OSError:
+            pass

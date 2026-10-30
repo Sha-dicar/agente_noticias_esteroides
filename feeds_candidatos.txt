@@ -1,0 +1,31 @@
+datos|Chris Webb|https://blog.crossjoin.co.uk/feed/
+datos|SQLBI|https://www.sqlbi.com/feed/
+datos|Fabric Blog|https://blog.fabric.microsoft.com/en-nz/blog/feed/
+datos|Excelerator BI|https://exceleratorbi.com.au/feed
+datos|Power BI Blog oficial|https://powerbi.microsoft.com/es-es/blog/feed/
+datos|Guy in a Cube (YouTube)|https://www.youtube.com/feeds/videos.xml?channel_id=UCFp1vaKzpfvoGai0vE5VJ0w
+ia_programacion|OpenAI|https://openai.com/news/rss.xml
+ia_programacion|DeepMind|https://deepmind.google/blog/rss.xml
+ia_programacion|Hugging Face|https://huggingface.co/blog/feed.xml
+ia_programacion|Ars Technica IA|https://arstechnica.com/ai/feed/
+ia_programacion|Simon Willison|https://simonwillison.net/atom/everything/
+ia_programacion|OpenCode releases|https://github.com/anomalyco/opencode/releases.atom
+ia_programacion|MoureDev (YouTube)|https://www.youtube.com/feeds/videos.xml?channel_id=UC_seWBB7USKanhHB4KbWXKw
+ia_programacion|midudev (YouTube)|https://www.youtube.com/feeds/videos.xml?channel_id=UC3aj05GEEyzdOqYM5FLSFeg
+ia_programacion|Dot CSV (YouTube)|https://www.youtube.com/feeds/videos.xml?channel_id=UCOTko-zmnQTcOxSRdg5_uOQ
+actualidad_finanzas|Noahpinion|https://www.noahpinion.blog/feed
+actualidad_finanzas|Xataka|https://www.xataka.com/feedburner.xml
+actualidad_finanzas|BBC Mundo|https://feeds.bbci.co.uk/mundo/rss.xml
+actualidad_finanzas|BBC News World|https://feeds.bbci.co.uk/news/world/rss.xml
+actualidad_finanzas|BBC Business|https://feeds.bbci.co.uk/news/business/rss.xml
+actualidad_finanzas|The Verge|https://www.theverge.com/rss/index.xml
+actualidad_finanzas|Ars Technica|https://feeds.arstechnica.com/arstechnica/index
+actualidad_finanzas|El Confidencial|https://rss.elconfidencial.com/
+actualidad_finanzas|El Confidencial Mercados|https://rss.elconfidencial.com/mercados
+actualidad_finanzas|Expansion portada|https://e00-expansion.uecdn.es/rss/portada.xml
+futbol|Marca futbol|https://e00-marca.uecdn.es/rss/futbol.xml
+futbol|Marca Real Madrid|https://e00-marca.uecdn.es/rss/futbol/real-madrid.xml
+futbol|BBC Sport futbol|https://feeds.bbci.co.uk/sport/football/rss.xml
+futbol|BBC Sport Premier League|https://feeds.bbci.co.uk/sport/football/premier-league/rss.xml
+futbol|Sky Sports futbol|https://www.skysports.com/rss/11095
+baloncesto|Marca baloncesto|https://e00-marca.uecdn.es/rss/baloncesto.xml
