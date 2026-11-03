@@ -2,17 +2,21 @@
 
 import argparse
 import calendar
-import html
 import json
 import re
+import sys
+import textwrap
 import time
 import urllib.parse
 from datetime import datetime
 
 import feedparser
 
+import formato_telegram
 import fuentes
 import historial
+import telegram_envio
+import telegram_texto
 
 
 def construir_url(tema):
@@ -51,18 +55,8 @@ def obtener_noticias(url, tema):
 
 
 def limpiar_descripcion(texto):
-    """Convierte el resumen HTML de Google News en texto legible.
-
-    Interpretamos las entidades antes y después de quitar las etiquetas para
-    que casos como `&lt;b&gt;` tampoco acaben mostrándose como etiquetas.
-    """
-    if not texto:
-        return ""
-
-    texto = html.unescape(texto)
-    sin_etiquetas = re.sub(r"<[^>]+>", " ", texto)
-    limpio = html.unescape(sin_etiquetas)
-    return " ".join(limpio.split())
+    """Limpia el HTML de una descripción conservando sus párrafos."""
+    return fuentes.limpiar_texto_con_parrafos(texto)
 
 
 def filtrar_por_antigüedad(noticias, dias):
@@ -82,30 +76,41 @@ def filtrar_por_antigüedad(noticias, dias):
     return recientes
 
 
-def mostrar_noticias(noticias):
+def mostrar_noticias(noticias, max_descripcion):
     """Muestra los campos disponibles de cada noticia."""
     for indice, noticia in enumerate(noticias, start=1):
         # Usamos `get` y valores alternativos para no fallar si Google News
         # omite algún campo en una entrada concreta.
-        titulo = noticia.get("title") or "no disponible"
+        titulo = fuentes.limpiar_texto(
+            noticia.get("title") or "no disponible"
+        )
         enlace = noticia.get("link") or "no disponible"
         fecha = noticia.get("published") or noticia.get("updated") or "no disponible"
-        descripcion = limpiar_descripcion(noticia.get("summary")) or "no disponible"
 
         fuente = "no disponible"
         datos_fuente = noticia.get("source")
         if datos_fuente:
             fuente = datos_fuente.get("title") or "no disponible"
+        fuente = fuentes.limpiar_texto(fuente)
+
+        descripcion = fuentes.descripcion_mas_larga(
+            noticia, limpiar_descripcion
+        )
+        descripcion = limpiar_descripcion_noticia(
+            titulo, descripcion, fuente
+        )
+        descripcion = recortar(descripcion, max_descripcion)
 
         print(f"{indice}. {titulo}")
         print(f"   Fuente: {fuente}")
         print(f"   Fecha: {fecha}")
         print(f"   Enlace: {enlace}")
-        print(f"   Descripción: {descripcion}")
+        if descripcion:
+            mostrar_descripcion(f"Descripción: {descripcion}")
         print()
 
 
-def procesar_tema(tema, dias, maximo):
+def procesar_tema(tema, dias, maximo, max_descripcion):
     """Consulta un tema y muestra su cabecera y sus noticias."""
     print(f"=== Tema: {tema} ===")
 
@@ -119,7 +124,7 @@ def procesar_tema(tema, dias, maximo):
         return
 
     # El máximo es por tema y se aplica después del filtro por antigüedad.
-    mostrar_noticias(noticias[:maximo])
+    mostrar_noticias(noticias[:maximo], max_descripcion)
 
 
 def cargar_config(ruta):
@@ -153,6 +158,35 @@ def validar_fuente(fuente):
         valor = fuente.get(campo)
         if not isinstance(valor, str) or not valor.strip():
             return f'debe tener "{campo}" como texto no vacío'
+
+    nombre = fuente["nombre"]
+
+    # "max" es opcional. bool es subclase de int en Python, así que hay que
+    # rechazarlo de forma explícita antes de comprobar el tipo entero.
+    if "max" in fuente:
+        maximo = fuente["max"]
+        if (
+            isinstance(maximo, bool)
+            or not isinstance(maximo, int)
+            or maximo <= 0
+        ):
+            return (
+                f'en la fuente "{nombre}", "max" debe ser un entero '
+                "mayor que cero"
+            )
+
+    # "excluir" es opcional; si existe, debe ser una lista de textos no vacíos.
+    # Una lista vacía es válida y no excluye nada.
+    if "excluir" in fuente:
+        textos = fuente["excluir"]
+        if not isinstance(textos, list) or any(
+            not isinstance(texto, str) or not texto.strip()
+            for texto in textos
+        ):
+            return (
+                f'en la fuente "{nombre}", "excluir" debe ser una lista '
+                "de textos no vacíos"
+            )
 
     return None
 
@@ -207,21 +241,34 @@ def validar_config(datos, ruta):
         for indice, fuente in enumerate(lista_fuentes, start=1):
             problema = validar_fuente(fuente)
             if problema:
-                print(
-                    f"En '{ruta}', la fuente {indice} de la categoría "
-                    f"'{categoria_id}' {problema}."
-                )
+                # Si ya conocemos el nombre, lo usamos para que el mensaje
+                # identifique la fuente aunque no sea la primera de la lista.
+                nombre = fuente.get("nombre") if isinstance(fuente, dict) else None
+                if isinstance(nombre, str) and nombre.strip():
+                    print(
+                        f"En '{ruta}', categoría '{categoria_id}': "
+                        f"{problema}."
+                    )
+                else:
+                    print(
+                        f"En '{ruta}', la fuente {indice} de la categoría "
+                        f"'{categoria_id}' {problema}."
+                    )
                 return None
 
     return categorias
 
 
-def recortar(texto, limite=200):
-    """Recorta un texto a unos `limite` caracteres."""
+def recortar(texto, limite):
+    """Recorta en el último espacio antes del límite y añade '…'."""
     texto = " ".join(texto.split())
     if len(texto) <= limite:
         return texto
-    return texto[:limite].rstrip() + "..."
+
+    corte = texto.rfind(" ", 0, limite)
+    if corte <= 0:
+        corte = limite - 1
+    return texto[:corte].rstrip() + "…"
 
 
 def elegir_plural(cantidad, singular, plural):
@@ -229,13 +276,60 @@ def elegir_plural(cantidad, singular, plural):
     return singular if cantidad == 1 else plural
 
 
-def quitar_leer(texto):
-    """Quita la palabra final 'Leer', típica de algunos resúmenes."""
-    if texto == "Leer":
-        return ""
-    if texto.endswith(" Leer"):
-        return texto[:-5].rstrip()
-    return texto
+COLETILLAS = re.compile(
+    r"(?i)\s*(leer más|leer la noticia|leer|seguir leyendo|ver más|"
+    r"read more|continue reading)\s*[.!…»›→]*\s*$"
+)
+
+
+def quitar_boilerplate(texto):
+    """Quita coletillas finales habituales en las descripciones."""
+    return COLETILLAS.sub("", texto).rstrip()
+
+
+def quitar_titulo_repetido(titulo, descripcion, fuente):
+    """Quita el título inicial de la descripción y deja el resto útil."""
+    titulo_cmp = " ".join(titulo.split())
+
+    if fuente:
+        fuente_cmp = fuente.strip()
+        for separador in (" - ", " | "):
+            sufijo = separador + fuente_cmp
+            if titulo_cmp.lower().endswith(sufijo.lower()):
+                titulo_cmp = titulo_cmp[: -len(sufijo)].rstrip()
+                break
+
+    if (
+        not titulo_cmp
+        or not descripcion.lower().startswith(titulo_cmp.lower())
+    ):
+        return descripcion.strip()
+
+    resto = descripcion[len(titulo_cmp):].lstrip(" \t\r\n-–—:.,;|")
+    if fuente:
+        fuente_cmp = fuente.strip()
+        if resto[:len(fuente_cmp)].lower() == fuente_cmp.lower():
+            resto = resto[len(fuente_cmp):].lstrip(" \t\r\n-–—:.,;|")
+
+    return resto.strip()
+
+
+def limpiar_descripcion_noticia(titulo, descripcion, fuente):
+    """Quita coletillas y título repetido, dejando el texto listo para mostrar."""
+    descripcion = quitar_boilerplate(descripcion)
+    return quitar_titulo_repetido(titulo, descripcion, fuente)
+
+
+def mostrar_descripcion(texto):
+    """Muestra un texto ajustado a 100 columnas con sangría de 3 espacios."""
+    print(
+        textwrap.fill(
+            texto,
+            width=100,
+            initial_indent="   ",
+            subsequent_indent="   ",
+        )
+    )
 
 
 def quitar_duplicadas(noticias, enlaces_vistos, titulos_vistos):
@@ -341,28 +435,46 @@ def formatear_fecha(fecha):
     return datetime.fromtimestamp(fecha).strftime("%Y-%m-%d %H:%M")
 
 
-def mostrar_noticia(noticia, numero):
+def mostrar_noticia(noticia, numero, max_descripcion):
     """Muestra una noticia normalizada del radar."""
-    print(f"{numero}. {noticia['titulo']}")
+    titulo = fuentes.limpiar_texto(noticia["titulo"])
+    print(f"{numero}. {titulo}")
     print(
         f"   {noticia['fuente']} · {hace_cuanto(noticia['fecha'])} · "
         f"{formatear_fecha(noticia['fecha'])}"
     )
     print(f"   {noticia['enlace']}")
 
-    # Google News suele repetir el titular al principio del resumen.
-    descripcion = quitar_leer(noticia["descripcion"])
-    if descripcion and not descripcion.startswith(noticia["titulo"]):
-        print(f"   {recortar(descripcion)}")
+    descripcion = recortar(noticia["descripcion"], max_descripcion)
+    if descripcion:
+        mostrar_descripcion(descripcion)
     print()
 
 
+def esta_excluida(noticia, excluir):
+    """Devuelve True si algún texto aparece en el título o en el enlace.
+
+    La comparación no distingue mayúsculas. Una lista vacía o ausente no
+    excluye nada. Es una función pura: solo lee sus argumentos.
+    """
+    if not excluir:
+        return False
+
+    titulo = (noticia.get("titulo") or "").lower()
+    enlace = (noticia.get("enlace") or "").lower()
+    for texto in excluir:
+        patron = texto.lower()
+        if patron in titulo or patron in enlace:
+            return True
+    return False
+
+
 def procesar_fuente(fuente, categoria, dias, maximo, limpiar, registro):
-    """Descarga una fuente y devuelve (noticias, sin_fecha, ya_vistas,
-    duplicadas, motivo)."""
+    """Descarga una fuente y devuelve (noticias, sin_fecha, excluidas,
+    ya_vistas, duplicadas, motivo)."""
     feed, motivo = fuentes.descargar_feed(fuente["url"])
     if feed is None:
-        return [], 0, 0, 0, motivo
+        return [], 0, 0, 0, 0, motivo
 
     noticias = [
         fuentes.normalizar_entrada(
@@ -375,9 +487,23 @@ def procesar_fuente(fuente, categoria, dias, maximo, limpiar, registro):
         )
         for entrada in feed.entries
     ]
+    for noticia in noticias:
+        noticia["descripcion"] = limpiar_descripcion_noticia(
+            fuentes.limpiar_texto(noticia["titulo"]),
+            noticia["descripcion"],
+            noticia["fuente"],
+        )
     sin_fecha = sum(1 for noticia in noticias if noticia["fecha"] is None)
 
     noticias = filtrar_por_antigüedad(noticias, dias)
+
+    # Orden: fecha, excluidas, ya vistas, orden, duplicados y recorte.
+    excluir = fuente.get("excluir")
+    total_antes = len(noticias)
+    noticias = [
+        noticia for noticia in noticias if not esta_excluida(noticia, excluir)
+    ]
+    excluidas = total_antes - len(noticias)
 
     ya_vistas = 0
     if registro is not None:
@@ -395,22 +521,39 @@ def procesar_fuente(fuente, categoria, dias, maximo, limpiar, registro):
     noticias = quitar_duplicadas(noticias, set(), set())
     duplicadas = total_antes - len(noticias)
 
-    return noticias[:maximo], sin_fecha, ya_vistas, duplicadas, None
+    # "max" de la fuente anula --max-fuente solo para esa fuente.
+    maximo_fuente = fuente.get("max", maximo)
+
+    return (
+        noticias[:maximo_fuente],
+        sin_fecha,
+        excluidas,
+        ya_vistas,
+        duplicadas,
+        None,
+    )
 
 
-def mostrar_radar(categorias, dias, max_fuente, max_categoria, registro):
-    """Muestra las noticias recientes de cada categoría."""
+def construir_radar(categorias, dias, max_fuente, max_categoria, registro):
+    """Calcula el radar y devuelve los datos, sin imprimir ni guardar nada.
+
+    El historial solo se consulta con esta_vista; no se modifica aquí. La
+    descripción de cada noticia se devuelve ya limpia (sin coletillas, título
+    repetido ni texto vacío): el recorte a --descripcion es responsabilidad de
+    la presentación.
+    """
     total_fuentes = 0
     total_errores = 0
     peticiones = 0
     enlaces_mostrados = set()
     titulos_mostrados = set()
-    mostradas = []
+    resultado = []
+    avisos = []
 
     for categoria_id, categoria in categorias.items():
-        print(f"=== {categoria['titulo']} ===")
         listas_fuente = []
         sin_fecha = 0
+        excluidas = 0
         ya_vistas = 0
         duplicadas = 0
 
@@ -421,7 +564,14 @@ def mostrar_radar(categorias, dias, max_fuente, max_categoria, registro):
             peticiones += 1
             total_fuentes += 1
 
-            noticias, omitidas, vistas, internas, motivo = procesar_fuente(
+            (
+                noticias,
+                omitidas,
+                excluidas_fuente,
+                vistas,
+                internas,
+                motivo,
+            ) = procesar_fuente(
                 fuente,
                 categoria_id,
                 dias,
@@ -431,10 +581,17 @@ def mostrar_radar(categorias, dias, max_fuente, max_categoria, registro):
             )
             if motivo:
                 total_errores += 1
-                print(f'Aviso: la fuente "{fuente["nombre"]}" falló: {motivo}')
+                avisos.append(
+                    {
+                        "categoria": categoria_id,
+                        "fuente": fuente["nombre"],
+                        "motivo": motivo,
+                    }
+                )
                 continue
 
             sin_fecha += omitidas
+            excluidas += excluidas_fuente
             ya_vistas += vistas
             duplicadas += internas
             listas_fuente.append(noticias)
@@ -444,44 +601,96 @@ def mostrar_radar(categorias, dias, max_fuente, max_categoria, registro):
         )
         duplicadas += entre_fuentes
 
-        if elegidas:
-            for numero, noticia in enumerate(elegidas, start=1):
+        # Solo las noticias elegidas cuentan como vistas para las siguientes
+        # categorías; los conjuntos viven en memoria durante esta ejecución.
+        for noticia in elegidas:
+            enlaces_mostrados.add(fuentes.clave_enlace(noticia["enlace"]))
+            titulos_mostrados.add(fuentes.clave_titulo(noticia["titulo"]))
+
+        resultado.append(
+            {
+                "id": categoria_id,
+                "titulo": categoria["titulo"],
+                "noticias": elegidas,
+                "omitidas": {
+                    "sin_fecha": sin_fecha,
+                    "excluidas": excluidas,
+                    "duplicadas": duplicadas,
+                    "ya_vistas": ya_vistas,
+                },
+            }
+        )
+
+    return {
+        "categorias": resultado,
+        "resumen": {
+            "fuentes_consultadas": total_fuentes,
+            "con_error": total_errores,
+        },
+        "avisos": avisos,
+    }
+
+
+def mostrar_radar(radar, max_descripcion):
+    """Imprime el radar calculado exactamente como la versión anterior."""
+    for categoria in radar["categorias"]:
+        print(f"=== {categoria['titulo']} ===")
+
+        # Los avisos van tras la cabecera de su categoría, igual que cuando
+        # se imprimían durante la descarga de cada fuente.
+        for aviso in radar["avisos"]:
+            if aviso["categoria"] == categoria["id"]:
+                print(
+                    f'Aviso: la fuente "{aviso["fuente"]}" falló: '
+                    f'{aviso["motivo"]}'
+                )
+
+        if categoria["noticias"]:
+            for numero, noticia in enumerate(categoria["noticias"], start=1):
                 if numero > 1:
                     print("-" * 40)
-                mostrar_noticia(noticia, numero)
-
-            # Solo las noticias mostradas cuentan como vistas.
-            for noticia in elegidas:
-                enlaces_mostrados.add(fuentes.clave_enlace(noticia["enlace"]))
-                titulos_mostrados.add(fuentes.clave_titulo(noticia["titulo"]))
-            mostradas.extend(elegidas)
+                mostrar_noticia(noticia, numero, max_descripcion)
         else:
             print("Sin novedades en esta categoría.")
             print()
 
-        print(
-            f"{sin_fecha} "
-            f"{elegir_plural(sin_fecha, 'noticia sin fecha omitida', 'noticias sin fecha omitidas')}"
-        )
-        print(
-            f"{duplicadas} "
-            f"{elegir_plural(duplicadas, 'duplicada omitida', 'duplicadas omitidas')}"
-        )
-        print(
-            f"{ya_vistas} "
-            f"{elegir_plural(ya_vistas, 'ya vista omitida', 'ya vistas omitidas')}"
-        )
+        partes = []
+        sin_fecha = categoria["omitidas"]["sin_fecha"]
+        excluidas = categoria["omitidas"]["excluidas"]
+        duplicadas = categoria["omitidas"]["duplicadas"]
+        ya_vistas = categoria["omitidas"]["ya_vistas"]
+        if sin_fecha:
+            partes.append(f"{sin_fecha} sin fecha")
+        if excluidas:
+            partes.append(
+                f"{excluidas} "
+                f"{elegir_plural(excluidas, 'excluida', 'excluidas')}"
+            )
+        if duplicadas:
+            partes.append(
+                f"{duplicadas} "
+                f"{elegir_plural(duplicadas, 'duplicada', 'duplicadas')}"
+            )
+        if ya_vistas:
+            partes.append(
+                f"{ya_vistas} "
+                f"{elegir_plural(ya_vistas, 'ya vista', 'ya vistas')}"
+            )
+        if partes:
+            print("Omitidas: " + ", ".join(partes))
         print()
 
-    if registro is not None:
-        for noticia in mostradas:
-            historial.registrar(registro, noticia)
-
-    print(f"Fuentes consultadas: {total_fuentes}, con error: {total_errores}.")
+    print(
+        f"Fuentes consultadas: {radar['resumen']['fuentes_consultadas']}, "
+        f"con error: {radar['resumen']['con_error']}."
+    )
 
 
 def main():
     """Decide entre el modo temas (Google News) y el modo radar."""
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
+
     parser = argparse.ArgumentParser(
         description=(
             "Muestra noticias de Google News RSS por temas o, sin temas, "
@@ -539,6 +748,25 @@ def main():
         help="máximo de noticias por categoría en el radar (por defecto: 8)",
     )
     parser.add_argument(
+        "--descripcion",
+        dest="descripcion",
+        type=int,
+        default=400,
+        metavar="N",
+        help="máximo de caracteres por descripción (por defecto: 400)",
+    )
+    parser.add_argument(
+        "--imagenes",
+        dest="imagenes",
+        type=int,
+        default=None,
+        metavar="N",
+        help=(
+            "máximo de noticias con foto por categoría en Telegram "
+            "(por defecto: todas; 0 desactiva las fotos)"
+        ),
+    )
+    parser.add_argument(
         "--historial",
         dest="historial",
         default=historial.RUTA_POR_DEFECTO,
@@ -560,7 +788,29 @@ def main():
         action="store_true",
         help="filtra con el historial pero no lo guarda (solo modo radar)",
     )
+    parser.add_argument(
+        "--telegram",
+        dest="telegram",
+        action="store_true",
+        help=(
+            "envía el radar por Telegram (solo modo radar; requiere "
+            "credenciales locales)"
+        ),
+    )
+    parser.add_argument(
+        "--telegram-simular",
+        dest="telegram_simular",
+        action="store_true",
+        help=(
+            "muestra el radar formateado para Telegram sin enviarlo "
+            "(solo modo radar)"
+        ),
+    )
     argumentos = parser.parse_args()
+
+    if argumentos.telegram and argumentos.telegram_simular:
+        print("--telegram y --telegram-simular no se pueden usar juntos.")
+        return
 
     if argumentos.maximo <= 0:
         print("El número máximo de noticias debe ser mayor que cero.")
@@ -574,11 +824,19 @@ def main():
     if argumentos.max_categoria <= 0:
         print("El número máximo por categoría debe ser mayor que cero.")
         return
+    if argumentos.descripcion <= 0:
+        print("El número de caracteres por descripción debe ser mayor que cero.")
+        return
+    if argumentos.imagenes is not None and argumentos.imagenes < 0:
+        print("El número de imágenes por categoría no puede ser negativo.")
+        return
 
     # Con temas se mantiene el comportamiento original de Google News.
     if argumentos.temas:
         for tema in argumentos.temas:
-            procesar_tema(tema, argumentos.dias, argumentos.maximo)
+            procesar_tema(
+                tema, argumentos.dias, argumentos.maximo, argumentos.descripcion
+            )
         return
 
     datos = cargar_config(argumentos.config)
@@ -600,24 +858,112 @@ def main():
             argumentos.categoria: categorias[argumentos.categoria]
         }
 
+    credenciales = None
+    if argumentos.telegram:
+        try:
+            credenciales = telegram_envio.leer_credenciales()
+        except telegram_envio.ErrorTelegram as error:
+            print(
+                error.args[0]
+                if error.args
+                else "No se pudieron leer las credenciales de Telegram."
+            )
+            return
+
     if argumentos.sin_historial:
         registro = None
     else:
         registro = historial.cargar(argumentos.historial)
 
+    noticias_entregadas = None
+    resultados = []
     try:
-        mostrar_radar(
+        radar = construir_radar(
             categorias,
             argumentos.dias,
             argumentos.max_fuente,
             argumentos.max_categoria,
             registro,
         )
+        if argumentos.telegram:
+            mensajes = formato_telegram.formatear_radar(
+                radar,
+                argumentos.descripcion,
+                hace_cuanto,
+                argumentos.imagenes,
+            )
+            resultados = telegram_envio.enviar_mensajes(
+                mensajes, credenciales
+            )
+            for numero, resultado in enumerate(resultados, start=1):
+                if resultado["ok"]:
+                    print(f"Mensaje {numero}/{len(resultados)} enviado")
+                else:
+                    print(
+                        f"Mensaje {numero}/{len(resultados)} no enviado: "
+                        f"{resultado['error']}"
+                    )
+            noticias_entregadas = telegram_envio.noticias_entregadas(
+                mensajes, resultados
+            )
+        elif argumentos.telegram_simular:
+            mensajes = formato_telegram.formatear_radar(
+                radar,
+                argumentos.descripcion,
+                hace_cuanto,
+                argumentos.imagenes,
+            )
+            for numero, mensaje in enumerate(mensajes, start=1):
+                tipo = mensaje.get("tipo", "texto")
+                if tipo == "foto":
+                    caption = mensaje.get("caption") or ""
+                    longitud = telegram_texto.longitud_visible_html(caption)
+                    print(
+                        f"--- Mensaje {numero}/{len(mensajes)} "
+                        f"(foto, {longitud} unidades de caption) ---"
+                    )
+                    print(f"Imagen: {mensaje.get('imagen')}")
+                    if caption:
+                        print(caption)
+                    else:
+                        print("(sin caption)")
+                else:
+                    texto = mensaje.get("texto") or ""
+                    longitud = telegram_texto.longitud_visible_html(texto)
+                    print(
+                        f"--- Mensaje {numero}/{len(mensajes)} "
+                        f"({tipo}, {longitud} unidades) ---"
+                    )
+                    print(texto)
+                print()
+        else:
+            mostrar_radar(radar, argumentos.descripcion)
     except Exception as error:
         print(f"Error inesperado durante el radar: {error}")
         return
 
+    # La simulación no registra ni guarda el historial.
+    if argumentos.telegram_simular:
+        return
+
+    # Por Telegram solo se registran las noticias cuyos mensajes obligatorios
+    # se entregaron todos. Si no se entregó ninguna, no se guarda nada.
+    if argumentos.telegram:
+        if not noticias_entregadas:
+            return
+        noticias_para_registrar = noticias_entregadas
+    else:
+        noticias_para_registrar = [
+            noticia
+            for categoria in radar["categorias"]
+            for noticia in categoria["noticias"]
+        ]
+
+    # El historial se registra y se guarda después de la entrega, y solo si
+    # el cálculo y la impresión terminaron sin errores inesperados.
     if registro is not None and not argumentos.no_guardar:
+        for noticia in noticias_para_registrar:
+            historial.registrar(registro, noticia)
         historial.guardar(registro, argumentos.historial)
 
 
