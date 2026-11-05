@@ -22,19 +22,20 @@
 - Las fechas no se inventan. Las noticias sin fecha se omiten con un aviso.
 - Orden: filtrar por antiguedad, ordenar por fecha y despues aplicar los limites.
 - Limites: `--max-fuente` (3) y `--max-categoria` (8). Una fuente que falla no detiene las demas.
-- Sin IA, duplicados ni historial de momento.
+- Sin IA ni correo por ahora; duplicados exactos, historial local y Telegram ya implementados.
 
 ## Pendiente
-- Duplicados exactos e historial local.
 - Aplicar gzip tambien en `comprobar_feeds.py`.
 - Deuda tecnica: la noticia conserva `published_parsed`/`updated_parsed` solo para reutilizar el filtro.
 - Verificar que los canales de YouTube (MoureDev TV, midulive, Dot CSV Lab) son los deseados.
 - Temas de Google News dentro de cada categoria.
 - Quitar el "Leer" final de las descripciones de Marca.
-- Relevancia estacional del baloncesto, traduccion, resumen con IA, correo/Telegram, X.
+- Relevancia estacional del baloncesto, traduccion, resumen con IA, correo, X.
+- Crear la rama `historial` y ejecutar el workflow en GitHub por primera vez.
+- Configurar secretos y la variable `RADAR_PRODUCCION_ACTIVA` en GitHub.
 
 ## Hecho (29 oct)
-- Radar por categorias con 31 fuentes y 0 errores.
+- Radar por categorias con 31 fuentes y 0 errores (hoy 32).
 - Duplicados exactos dentro de una ejecucion (clave por enlace normalizado y por titulo).
 - El feed de BBC Sport lista algunos enlaces dos veces.
 - DeepMind devolvia gzip: el comprobador falla, noticias.py lo descomprime.
@@ -46,3 +47,16 @@
 - Revisar si BBC Premier League repite BBC Sport futbol.
 - Pendiente: prioridad por fuente o categoria (las fuentes economicas en espanol no entran en Actualidad).
 - Pendiente: filtros de relevancia (Ars Technica IA trae noticias fuera de tema) y excluir live blogs de Sky.
+
+## Hecho (3 nov)
+- Radar con 32 fuentes.
+- Telegram con imagenes, simulacion y codigos de salida; 155 pruebas OK.
+- Persistencia del historial en la rama `historial`, con `datos/historial.json`; no se usa como cache ni artifact. La rama aun no se ha creado.
+- Workflow de GitHub Actions preparado: 07:17, 15:17 y 23:17 (Europe/Madrid), simulacion manual por defecto y produccion programada tras `RADAR_PRODUCCION_ACTIVA=true`.
+- Actions: `checkout@v7`, `setup-python@v7`, Python 3.12 y cache de pip.
+- Concurrencia `radar-noticias` sin cancelar la ejecucion en curso; permisos `contents: write`.
+- Secretos solo en el paso de produccion; no se imprimen.
+- Si falla el guardado o el push del historial, la ejecucion falla; sin force push.
+- Si el radar falla despues de entregar noticias, se guarda el historial y luego se marca el fallo.
+- Un fallo total de fuentes no envia ni guarda nada.
+- Sin noticias nuevas no se reescribe el historial.

@@ -45,7 +45,8 @@ class TestCredenciales(unittest.TestCase):
                     f"TELEGRAM_BOT_TOKEN={TOKEN}\n"
                     "  TELEGRAM_CHAT_ID = 42  \n"
                 )
-            credenciales = telegram_envio.leer_credenciales(ruta)
+            with mock.patch.dict(os.environ, {}, clear=True):
+                credenciales = telegram_envio.leer_credenciales(ruta)
 
         self.assertEqual(credenciales["TELEGRAM_BOT_TOKEN"], TOKEN)
         self.assertEqual(credenciales["TELEGRAM_CHAT_ID"], "42")
@@ -56,10 +57,49 @@ class TestCredenciales(unittest.TestCase):
             with open(ruta, "w", encoding="utf-8-sig") as archivo:
                 archivo.write(f"TELEGRAM_BOT_TOKEN={TOKEN}\n")
 
-            with self.assertRaises(
-                telegram_envio.ErrorTelegram
-            ) as contexto:
-                telegram_envio.leer_credenciales(ruta)
+            with mock.patch.dict(os.environ, {}, clear=True):
+                with self.assertRaises(
+                    telegram_envio.ErrorTelegram
+                ) as contexto:
+                    telegram_envio.leer_credenciales(ruta)
+
+        mensaje = str(contexto.exception)
+        self.assertIn("TELEGRAM_CHAT_ID", mensaje)
+        self.assertNotIn(TOKEN, mensaje)
+
+    def test_lee_credenciales_desde_entorno(self):
+        entorno = {
+            "TELEGRAM_BOT_TOKEN": TOKEN,
+            "TELEGRAM_CHAT_ID": "42",
+        }
+
+        with mock.patch.dict(os.environ, entorno, clear=True):
+            credenciales = telegram_envio.leer_credenciales(
+                "ruta/que/no/existe.env"
+            )
+
+        self.assertEqual(credenciales, entorno)
+
+    def test_entorno_incompleto_no_usa_el_archivo(self):
+        with tempfile.TemporaryDirectory() as carpeta:
+            ruta = os.path.join(carpeta, "sintetico.env")
+            with open(ruta, "w", encoding="utf-8-sig") as archivo:
+                archivo.write(
+                    f"TELEGRAM_BOT_TOKEN={TOKEN}\n"
+                    "TELEGRAM_CHAT_ID=42\n"
+                )
+
+            # El archivo está completo, pero si hay una variable de entorno
+            # se exige el par completo y no se mezcla con el archivo.
+            with mock.patch.dict(
+                os.environ,
+                {"TELEGRAM_BOT_TOKEN": TOKEN},
+                clear=True,
+            ):
+                with self.assertRaises(
+                    telegram_envio.ErrorTelegram
+                ) as contexto:
+                    telegram_envio.leer_credenciales(ruta)
 
         mensaje = str(contexto.exception)
         self.assertIn("TELEGRAM_CHAT_ID", mensaje)
@@ -96,6 +136,22 @@ class TestEnvio(unittest.TestCase):
         self.assertEqual(
             datos["link_preview_options"], {"is_disabled": True}
         )
+        self.assertIs(datos["disable_notification"], False)
+
+    def test_payload_silencioso_en_texto(self):
+        with mock.patch(
+            "telegram_envio.urllib.request.urlopen"
+        ) as abrir:
+            abrir.return_value = RespuestaFalsa(
+                {"ok": True, "result": {"message_id": 7}}
+            )
+            telegram_envio.enviar_mensaje(
+                "Hola", CREDENCIALES, silencioso=True
+            )
+
+        peticion = abrir.call_args.args[0]
+        datos = json.loads(peticion.data.decode("utf-8"))
+        self.assertIs(datos["disable_notification"], True)
 
     def test_respuesta_ok_false(self):
         with mock.patch(
@@ -238,6 +294,82 @@ class TestEnvio(unittest.TestCase):
         self.assertFalse(resultados[0]["ok"])
         self.assertTrue(resultados[1]["ok"])
         dormir.assert_called_once_with(1.1)
+        self.assertEqual(
+            [
+                json.loads(llamada.args[0].data)["disable_notification"]
+                for llamada in abrir.call_args_list
+            ],
+            [False, False],
+        )
+
+    def test_texto_primero_suena_y_siguientes_silenciosos(self):
+        mensajes = [
+            {"categoria": "cat", "texto": "Primero"},
+            {"categoria": "cat", "texto": "Segundo"},
+            {"categoria": "cat", "texto": "Tercero"},
+        ]
+
+        with mock.patch(
+            "telegram_envio.enviar_mensaje"
+        ) as enviar, mock.patch("telegram_envio.time.sleep"):
+            resultados = telegram_envio.enviar_mensajes(
+                mensajes, CREDENCIALES
+            )
+
+        self.assertTrue(all(resultado["ok"] for resultado in resultados))
+        self.assertEqual(
+            [
+                llamada.kwargs["silencioso"]
+                for llamada in enviar.call_args_list
+            ],
+            [False, True, True],
+        )
+
+    def test_si_el_primero_falla_el_segundo_suena(self):
+        mensajes = [
+            {"categoria": "cat", "texto": "Primero"},
+            {"categoria": "cat", "texto": "Segundo"},
+        ]
+
+        with mock.patch(
+            "telegram_envio.enviar_mensaje",
+            side_effect=[
+                telegram_envio.ErrorTelegram("fallo"),
+                None,
+            ],
+        ) as enviar, mock.patch("telegram_envio.time.sleep"):
+            resultados = telegram_envio.enviar_mensajes(
+                mensajes, CREDENCIALES
+            )
+
+        self.assertFalse(resultados[0]["ok"])
+        self.assertTrue(resultados[1]["ok"])
+        self.assertEqual(
+            [
+                llamada.kwargs["silencioso"]
+                for llamada in enviar.call_args_list
+            ],
+            [False, False],
+        )
+
+    def test_error_de_entrega_no_expone_el_token(self):
+        with mock.patch(
+            "telegram_envio.urllib.request.urlopen"
+        ) as abrir:
+            abrir.return_value = RespuestaFalsa(
+                {
+                    "ok": False,
+                    "error_code": 401,
+                    "description": f"Unauthorized {TOKEN}",
+                }
+            )
+            resultados = telegram_envio.enviar_mensajes(
+                [{"categoria": "cat", "texto": "Hola"}],
+                CREDENCIALES,
+            )
+
+        self.assertFalse(resultados[0]["ok"])
+        self.assertNotIn(TOKEN, resultados[0]["error"])
 
     def test_no_intenta_abrir_una_conexion_real(self):
         with mock.patch(
@@ -281,6 +413,133 @@ class TestFoto(unittest.TestCase):
         self.assertEqual(datos["caption"], "<b>Hola</b>")
         self.assertEqual(datos["parse_mode"], "HTML")
         self.assertEqual(datos["chat_id"], "42")
+        self.assertIs(datos["disable_notification"], False)
+
+    def test_payload_silencioso_en_foto(self):
+        with mock.patch(
+            "telegram_envio.urllib.request.urlopen"
+        ) as abrir:
+            abrir.return_value = RespuestaFalsa(
+                {"ok": True, "result": {"message_id": 8}}
+            )
+            telegram_envio.enviar_foto(
+                "https://example.com/foto.jpg",
+                "Hola",
+                CREDENCIALES,
+                silencioso=True,
+            )
+
+        peticion = abrir.call_args.args[0]
+        datos = json.loads(peticion.data.decode("utf-8"))
+        self.assertIs(datos["disable_notification"], True)
+
+    def test_foto_primera_suena_y_segunda_silenciosa(self):
+        mensajes = [
+            {
+                "tipo": "foto",
+                "categoria": "cat",
+                "imagen": "https://example.com/1.jpg",
+                "caption": "Primera",
+                "texto": "Primera",
+            },
+            {
+                "tipo": "foto",
+                "categoria": "cat",
+                "imagen": "https://example.com/2.jpg",
+                "caption": "Segunda",
+                "texto": "Segunda",
+            },
+        ]
+
+        with mock.patch(
+            "telegram_envio.enviar_foto"
+        ) as enviar, mock.patch("telegram_envio.time.sleep"):
+            resultados = telegram_envio.enviar_mensajes(
+                mensajes, CREDENCIALES
+            )
+
+        self.assertTrue(all(resultado["ok"] for resultado in resultados))
+        self.assertEqual(
+            [
+                llamada.kwargs["silencioso"]
+                for llamada in enviar.call_args_list
+            ],
+            [False, True],
+        )
+
+    def test_fallback_del_primero_conserva_el_sonido(self):
+        mensajes = [
+            {
+                "tipo": "foto",
+                "categoria": "cat",
+                "imagen": "https://example.com/1.jpg",
+                "caption": "Primera",
+                "texto": "Texto de la primera",
+            },
+            {
+                "tipo": "texto",
+                "categoria": "cat",
+                "texto": "Segunda",
+            },
+        ]
+
+        with mock.patch(
+            "telegram_envio.enviar_foto",
+            side_effect=telegram_envio.ErrorTelegram("foto rechazada"),
+        ) as enviar_foto, mock.patch(
+            "telegram_envio.enviar_mensaje"
+        ) as enviar_texto, mock.patch("telegram_envio.time.sleep"):
+            resultados = telegram_envio.enviar_mensajes(
+                mensajes, CREDENCIALES
+            )
+
+        self.assertEqual(resultados[0]["metodo"], "fallback_texto")
+        self.assertTrue(resultados[0]["ok"])
+        self.assertTrue(resultados[1]["ok"])
+        self.assertIs(enviar_foto.call_args.kwargs["silencioso"], False)
+        self.assertEqual(
+            [
+                llamada.kwargs["silencioso"]
+                for llamada in enviar_texto.call_args_list
+            ],
+            [False, True],
+        )
+
+    def test_fallback_posterior_conserva_el_silencio(self):
+        mensajes = [
+            {
+                "tipo": "texto",
+                "categoria": "cat",
+                "texto": "Primera",
+            },
+            {
+                "tipo": "foto",
+                "categoria": "cat",
+                "imagen": "https://example.com/2.jpg",
+                "caption": "Segunda",
+                "texto": "Texto de la segunda",
+            },
+        ]
+
+        with mock.patch(
+            "telegram_envio.enviar_foto",
+            side_effect=telegram_envio.ErrorTelegram("foto rechazada"),
+        ) as enviar_foto, mock.patch(
+            "telegram_envio.enviar_mensaje"
+        ) as enviar_texto, mock.patch("telegram_envio.time.sleep"):
+            resultados = telegram_envio.enviar_mensajes(
+                mensajes, CREDENCIALES
+            )
+
+        self.assertTrue(all(resultado["ok"] for resultado in resultados))
+        self.assertIs(enviar_foto.call_args.kwargs["silencioso"], True)
+        self.assertEqual(
+            [
+                llamada.kwargs["silencioso"]
+                for llamada in enviar_texto.call_args_list
+            ],
+            [False, True],
+        )
 
     def test_caption_aprovecha_el_limite_utf16(self):
         with mock.patch(
@@ -363,7 +622,49 @@ class TestFoto(unittest.TestCase):
 
         self.assertTrue(resultados[0]["ok"])
         self.assertEqual(resultados[0]["metodo"], "fallback_texto")
-        enviar.assert_called_once_with("Texto completo", CREDENCIALES)
+        enviar.assert_called_once_with(
+            "Texto completo", CREDENCIALES, silencioso=False
+        )
+
+    def test_foto_y_fallback_fallan(self):
+        noticia = {"titulo": "Noticia"}
+        mensaje = {
+            "tipo": "foto",
+            "categoria": "cat",
+            "noticias": [noticia],
+            "imagen": "https://example.com/foto.jpg",
+            "caption": "Noticia",
+            "texto": "Texto completo",
+            "obligatoria": True,
+        }
+
+        with mock.patch(
+            "telegram_envio.enviar_foto",
+            side_effect=telegram_envio.ErrorTelegram("foto rechazada"),
+        ) as enviar_foto, mock.patch(
+            "telegram_envio.enviar_mensaje",
+            side_effect=telegram_envio.ErrorTelegram("texto rechazado"),
+        ) as enviar_texto:
+            resultados = telegram_envio.enviar_mensajes(
+                [mensaje], CREDENCIALES
+            )
+
+        self.assertFalse(resultados[0]["ok"])
+        self.assertEqual(resultados[0]["metodo"], "fallback_texto")
+        self.assertEqual(resultados[0]["error"], "texto rechazado")
+        enviar_foto.assert_called_once_with(
+            "https://example.com/foto.jpg",
+            "Noticia",
+            CREDENCIALES,
+            silencioso=False,
+        )
+        enviar_texto.assert_called_once_with(
+            "Texto completo", CREDENCIALES, silencioso=False
+        )
+        self.assertEqual(
+            telegram_envio.noticias_entregadas([mensaje], resultados),
+            [],
+        )
 
     def test_foto_opcional_falla_sin_fallback(self):
         noticia = {"titulo": "Noticia"}
@@ -427,7 +728,9 @@ class TestFoto(unittest.TestCase):
             [noticia],
         )
         dormir.assert_called_once_with(1.1)
-        enviar.assert_called_once_with("Texto completo", CREDENCIALES)
+        enviar.assert_called_once_with(
+            "Texto completo", CREDENCIALES, silencioso=False
+        )
 
 
 class TestNoticiasEntregadas(unittest.TestCase):

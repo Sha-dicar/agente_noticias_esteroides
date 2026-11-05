@@ -686,8 +686,29 @@ def mostrar_radar(radar, max_descripcion):
     )
 
 
+def _todas_las_fuentes_fallaron(radar):
+    """Indica si se consultaron fuentes y todas terminaron con error."""
+    resumen = radar["resumen"]
+    return (
+        resumen["fuentes_consultadas"] > 0
+        and resumen["con_error"] == resumen["fuentes_consultadas"]
+    )
+
+
+def _hay_fallos_obligatorios(resultados):
+    """Indica si algún mensaje obligatorio de Telegram falló."""
+    return any(
+        resultado.get("obligatoria", True) and not resultado.get("ok")
+        for resultado in resultados
+    )
+
+
 def main():
-    """Decide entre el modo temas (Google News) y el modo radar."""
+    """Decide entre el modo temas y el modo radar.
+
+    Devuelve 0 si la ejecución termina correctamente y 1 si hay un error
+    controlado que debe hacer fallar al workflow.
+    """
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")
 
@@ -794,7 +815,7 @@ def main():
         action="store_true",
         help=(
             "envía el radar por Telegram (solo modo radar; requiere "
-            "credenciales locales)"
+            "credenciales locales o variables de entorno)"
         ),
     )
     parser.add_argument(
@@ -810,26 +831,26 @@ def main():
 
     if argumentos.telegram and argumentos.telegram_simular:
         print("--telegram y --telegram-simular no se pueden usar juntos.")
-        return
+        return 1
 
     if argumentos.maximo <= 0:
         print("El número máximo de noticias debe ser mayor que cero.")
-        return
+        return 1
     if argumentos.dias <= 0:
         print("El número de días debe ser mayor que cero.")
-        return
+        return 1
     if argumentos.max_fuente <= 0:
         print("El número máximo por fuente debe ser mayor que cero.")
-        return
+        return 1
     if argumentos.max_categoria <= 0:
         print("El número máximo por categoría debe ser mayor que cero.")
-        return
+        return 1
     if argumentos.descripcion <= 0:
         print("El número de caracteres por descripción debe ser mayor que cero.")
-        return
+        return 1
     if argumentos.imagenes is not None and argumentos.imagenes < 0:
         print("El número de imágenes por categoría no puede ser negativo.")
-        return
+        return 1
 
     # Con temas se mantiene el comportamiento original de Google News.
     if argumentos.temas:
@@ -837,15 +858,15 @@ def main():
             procesar_tema(
                 tema, argumentos.dias, argumentos.maximo, argumentos.descripcion
             )
-        return
+        return 0
 
     datos = cargar_config(argumentos.config)
     if datos is None:
-        return
+        return 1
 
     categorias = validar_config(datos, argumentos.config)
     if categorias is None:
-        return
+        return 1
 
     if argumentos.categoria:
         if argumentos.categoria not in categorias:
@@ -853,7 +874,7 @@ def main():
                 f"No existe la categoría '{argumentos.categoria}' en "
                 f"'{argumentos.config}'."
             )
-            return
+            return 1
         categorias = {
             argumentos.categoria: categorias[argumentos.categoria]
         }
@@ -868,7 +889,7 @@ def main():
                 if error.args
                 else "No se pudieron leer las credenciales de Telegram."
             )
-            return
+            return 1
 
     if argumentos.sin_historial:
         registro = None
@@ -885,6 +906,11 @@ def main():
             argumentos.max_categoria,
             registro,
         )
+        if _todas_las_fuentes_fallaron(radar):
+            print(
+                "Todas las fuentes fallaron; no se enviará ni se guardará nada."
+            )
+            return 1
         if argumentos.telegram:
             mensajes = formato_telegram.formatear_radar(
                 radar,
@@ -940,18 +966,16 @@ def main():
             mostrar_radar(radar, argumentos.descripcion)
     except Exception as error:
         print(f"Error inesperado durante el radar: {error}")
-        return
+        return 1
 
     # La simulación no registra ni guarda el historial.
     if argumentos.telegram_simular:
-        return
+        return 0
 
     # Por Telegram solo se registran las noticias cuyos mensajes obligatorios
-    # se entregaron todos. Si no se entregó ninguna, no se guarda nada.
+    # se entregaron todos. Si no se entregó ninguna, no hay nada que guardar.
     if argumentos.telegram:
-        if not noticias_entregadas:
-            return
-        noticias_para_registrar = noticias_entregadas
+        noticias_para_registrar = noticias_entregadas or []
     else:
         noticias_para_registrar = [
             noticia
@@ -959,13 +983,30 @@ def main():
             for noticia in categoria["noticias"]
         ]
 
-    # El historial se registra y se guarda después de la entrega, y solo si
-    # el cálculo y la impresión terminaron sin errores inesperados.
-    if registro is not None and not argumentos.no_guardar:
+    # Sin noticias nuevas no se escribe el historial: así se conserva intacto.
+    guardado_correcto = True
+    if (
+        noticias_para_registrar
+        and registro is not None
+        and not argumentos.no_guardar
+    ):
         for noticia in noticias_para_registrar:
             historial.registrar(registro, noticia)
-        historial.guardar(registro, argumentos.historial)
+        guardado_correcto = historial.guardar(
+            registro, argumentos.historial
+        )
+        if not guardado_correcto:
+            print(
+                "El historial no se pudo guardar; "
+                "la ejecución se marcará como fallida."
+            )
+
+    if argumentos.telegram and _hay_fallos_obligatorios(resultados):
+        return 1
+    if not guardado_correcto:
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

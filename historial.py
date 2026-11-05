@@ -114,7 +114,12 @@ def purgar(registro, dias=DIAS_HISTORIAL):
 
 
 def guardar(registro, ruta):
-    """Purga y escribe el historial usando un temporal y os.replace."""
+    """Purga y escribe el historial; devuelve True solo si lo consigue.
+
+    Usa un archivo temporal y os.replace para no dejar el historial a medias.
+    El valor devuelto permite que el programa principal y el workflow
+    distingan una escritura correcta de un fallo de persistencia.
+    """
     purgar(registro)
 
     directorio = os.path.dirname(ruta) or "."
@@ -130,3 +135,6 @@ def guardar(registro, ruta):
             os.remove(temporal)
         except OSError:
             pass
+        return False
+
+    return True

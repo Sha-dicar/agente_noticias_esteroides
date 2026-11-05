@@ -13,6 +13,7 @@ ia_programacion|OpenCode releases|https://github.com/anomalyco/opencode/releases
 ia_programacion|MoureDev (YouTube)|https://www.youtube.com/feeds/videos.xml?channel_id=UC_seWBB7USKanhHB4KbWXKw
 ia_programacion|midudev (YouTube)|https://www.youtube.com/feeds/videos.xml?channel_id=UC3aj05GEEyzdOqYM5FLSFeg
 ia_programacion|Dot CSV (YouTube)|https://www.youtube.com/feeds/videos.xml?channel_id=UCOTko-zmnQTcOxSRdg5_uOQ
+ia_programacion|Genbeta|https://www.genbeta.com/feedburner.xml
 actualidad_finanzas|Noahpinion|https://www.noahpinion.blog/feed
 actualidad_finanzas|Xataka|https://www.xataka.com/feedburner.xml
 actualidad_finanzas|BBC Mundo|https://feeds.bbci.co.uk/mundo/rss.xml
@@ -23,9 +24,13 @@ actualidad_finanzas|Ars Technica|https://feeds.arstechnica.com/arstechnica/index
 actualidad_finanzas|El Confidencial|https://rss.elconfidencial.com/
 actualidad_finanzas|El Confidencial Mercados|https://rss.elconfidencial.com/mercados
 actualidad_finanzas|Expansion portada|https://e00-expansion.uecdn.es/rss/portada.xml
+actualidad_finanzas|Cinco Días Economía|https://feeds.elpais.com/mrss-s/list/ep/site/cincodias.elpais.com/section/economia
+actualidad_finanzas|Cinco Días Empresas y finanzas|https://feeds.elpais.com/mrss-s/list/ep/site/cincodias.elpais.com/section/companias
 futbol|Marca futbol|https://e00-marca.uecdn.es/rss/futbol.xml
 futbol|Marca Real Madrid|https://e00-marca.uecdn.es/rss/futbol/real-madrid.xml
 futbol|BBC Sport futbol|https://feeds.bbci.co.uk/sport/football/rss.xml
 futbol|BBC Sport Premier League|https://feeds.bbci.co.uk/sport/football/premier-league/rss.xml
 futbol|Sky Sports futbol|https://www.skysports.com/rss/11095
 baloncesto|Marca baloncesto|https://e00-marca.uecdn.es/rss/baloncesto.xml
+baloncesto|Gigantes del Basket|https://www.gigantes.com/feed/
+ciencia_espacio|NASA Astronomy Picture of the Day|https://science.nasa.gov/feed/apod-basic/

@@ -9,7 +9,7 @@
         {"nombre": "Fabric Blog", "url": "https://blog.fabric.microsoft.com/en-nz/blog/feed/", "idioma": "en", "tipo": "novedades"},
         {"nombre": "Excelerator BI", "url": "https://exceleratorbi.com.au/feed", "idioma": "en", "tipo": "analisis"},
         {"nombre": "Power BI Blog oficial", "url": "https://powerbi.microsoft.com/es-es/blog/feed/", "idioma": "en", "tipo": "novedades"},
-        {"nombre": "Guy in a Cube (YouTube)", "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCFp1vaKzpfvoGai0vE5VJ0w", "idioma": "en", "tipo": "aprender"}
+        {"nombre": "Guy in a Cube (YouTube)", "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCFp1vaKzpfvoGai0vE5VJ0w", "idioma": "en", "tipo": "aprender", "excluir": ["/shorts/"]}
       ]
     },
     "ia_programacion": {
@@ -21,11 +21,11 @@
         {"nombre": "DeepMind", "url": "https://deepmind.google/blog/rss.xml", "idioma": "en", "tipo": "novedades"},
         {"nombre": "Ars Technica IA", "url": "https://arstechnica.com/ai/feed/", "idioma": "en", "tipo": "actualidad"},
         {"nombre": "Simon Willison", "url": "https://simonwillison.net/atom/everything/", "idioma": "en", "tipo": "analisis"},
-        {"nombre": "OpenCode releases", "url": "https://github.com/anomalyco/opencode/releases.atom", "idioma": "en", "tipo": "novedades"},
-        {"nombre": "MoureDev by Brais Moure (YouTube)", "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCxPD7bsocoAMq8Dj18kmGyQ", "idioma": "es", "tipo": "aprender"},
-        {"nombre": "midudev (YouTube)", "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UC8LeXCWOalN8SxlrPcG-PaQ", "idioma": "es", "tipo": "aprender"},
-        {"nombre": "Dot CSV Lab (YouTube)", "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCOTko-zmnQTcOxSRdg5_uOQ", "idioma": "es", "tipo": "aprender"},
-        {"nombre": "Dot CSV (YouTube)", "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCy5znSnfMsDwaLlROnZ7Qbg", "idioma": "es", "tipo": "aprender"}
+        {"nombre": "OpenCode releases", "url": "https://github.com/anomalyco/opencode/releases.atom", "idioma": "en", "tipo": "novedades", "max": 1},
+        {"nombre": "MoureDev by Brais Moure (YouTube)", "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCxPD7bsocoAMq8Dj18kmGyQ", "idioma": "es", "tipo": "aprender", "excluir": ["/shorts/"]},
+        {"nombre": "midudev (YouTube)", "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UC8LeXCWOalN8SxlrPcG-PaQ", "idioma": "es", "tipo": "aprender", "excluir": ["/shorts/"]},
+        {"nombre": "Dot CSV Lab (YouTube)", "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCOTko-zmnQTcOxSRdg5_uOQ", "idioma": "es", "tipo": "aprender", "excluir": ["/shorts/"]},
+        {"nombre": "Dot CSV (YouTube)", "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCy5znSnfMsDwaLlROnZ7Qbg", "idioma": "es", "tipo": "aprender", "excluir": ["/shorts/"]}
       ]
     },
     "actualidad_finanzas": {
@@ -41,7 +41,8 @@
         {"nombre": "Ars Technica", "url": "https://feeds.arstechnica.com/arstechnica/index", "idioma": "en", "tipo": "actualidad"},
         {"nombre": "El Confidencial", "url": "https://rss.elconfidencial.com/", "idioma": "es", "tipo": "actualidad"},
         {"nombre": "El Confidencial Mercados", "url": "https://rss.elconfidencial.com/mercados", "idioma": "es", "tipo": "actualidad"},
-        {"nombre": "Expansion portada", "url": "https://e00-expansion.uecdn.es/rss/portada.xml", "idioma": "es", "tipo": "actualidad"}
+        {"nombre": "Expansion portada", "url": "https://e00-expansion.uecdn.es/rss/portada.xml", "idioma": "es", "tipo": "actualidad"},
+        {"nombre": "Cinco Días Economía", "url": "https://feeds.elpais.com/mrss-s/list/ep/site/cincodias.elpais.com/section/economia", "idioma": "es", "tipo": "actualidad", "max": 2}
       ]
     },
     "futbol": {
@@ -50,16 +51,17 @@
       "fuentes": [
         {"nombre": "Marca futbol", "url": "https://e00-marca.uecdn.es/rss/futbol.xml", "idioma": "es", "tipo": "actualidad"},
         {"nombre": "Marca Real Madrid", "url": "https://e00-marca.uecdn.es/rss/futbol/real-madrid.xml", "idioma": "es", "tipo": "actualidad"},
-        {"nombre": "BBC Sport futbol", "url": "https://feeds.bbci.co.uk/sport/football/rss.xml", "idioma": "en", "tipo": "actualidad"},
-        {"nombre": "BBC Sport Premier League", "url": "https://feeds.bbci.co.uk/sport/football/premier-league/rss.xml", "idioma": "en", "tipo": "actualidad"},
-        {"nombre": "Sky Sports futbol", "url": "https://www.skysports.com/rss/11095", "idioma": "en", "tipo": "actualidad"}
+        {"nombre": "BBC Sport futbol", "url": "https://feeds.bbci.co.uk/sport/football/rss.xml", "idioma": "en", "tipo": "actualidad", "excluir": ["/iplayer/"]},
+        {"nombre": "BBC Sport Premier League", "url": "https://feeds.bbci.co.uk/sport/football/premier-league/rss.xml", "idioma": "en", "tipo": "actualidad", "excluir": ["/iplayer/"]},
+        {"nombre": "Sky Sports futbol", "url": "https://www.skysports.com/rss/11095", "idioma": "en", "tipo": "actualidad", "excluir": ["/live/", "/live-blog/"]}
       ]
     },
     "baloncesto": {
       "titulo": "Baloncesto",
       "temas": ["Real Madrid baloncesto", "Euroliga", "Liga Endesa", "NBA"],
       "fuentes": [
-        {"nombre": "Marca baloncesto", "url": "https://e00-marca.uecdn.es/rss/baloncesto.xml", "idioma": "es", "tipo": "actualidad"}
+        {"nombre": "Marca baloncesto", "url": "https://e00-marca.uecdn.es/rss/baloncesto.xml", "idioma": "es", "tipo": "actualidad"},
+        {"nombre": "Gigantes del Basket", "url": "https://www.gigantes.com/feed/", "idioma": "es", "tipo": "actualidad", "max": 2}
       ]
     }
   }

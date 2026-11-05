@@ -61,12 +61,43 @@ def _error_http(error, token):
     return f"HTTP {error.code}: no se pudo leer la descripción de Telegram."
 
 
-def leer_credenciales(ruta=None):
-    """Lee el archivo CLAVE=valor y devuelve las dos credenciales necesarias.
+def _credenciales_desde_entorno():
+    """Devuelve las credenciales de las variables de entorno, si existen.
 
-    Acepta BOM (utf-8-sig), líneas vacías y comentarios que empiezan por #.
-    Si falta alguna clave, el error solo nombra la clave, nunca su valor.
+    Si no hay ninguna variable definida, devuelve None para permitir el uso
+    del archivo local. Si hay alguna pero falta la otra, el error solo nombra
+    la clave ausente y nunca su valor.
     """
+    datos = {
+        clave: (os.environ.get(clave) or "").strip()
+        for clave in CLAVES
+    }
+    if not any(datos.values()):
+        return None
+
+    faltan = [clave for clave in CLAVES if not datos[clave]]
+    if faltan:
+        raise ErrorTelegram(
+            "Faltan variables de entorno de Telegram: "
+            + ", ".join(faltan)
+            + "."
+        )
+    return datos
+
+
+def leer_credenciales(ruta=None):
+    """Lee las credenciales del entorno o del archivo CLAVE=valor.
+
+    Las variables de entorno tienen prioridad para que GitHub Actions pueda
+    usar secretos sin escribir archivos. Si no hay variables, se lee el
+    archivo local. Acepta BOM (utf-8-sig), líneas vacías y comentarios que
+    empiezan por #. Si falta alguna clave, el error solo nombra la clave,
+    nunca su valor.
+    """
+    credenciales_entorno = _credenciales_desde_entorno()
+    if credenciales_entorno is not None:
+        return credenciales_entorno
+
     ruta_archivo = os.path.expanduser(ruta or RUTA_POR_DEFECTO)
 
     try:
@@ -156,12 +187,12 @@ def _peticion(metodo, datos, credenciales, timeout=15):
     return respuesta_json.get("result")
 
 
-def enviar_mensaje(texto, credenciales, timeout=15):
+def enviar_mensaje(texto, credenciales, timeout=15, silencioso=False):
     """Envía un mensaje HTML y devuelve el resultado de Telegram.
 
     Valida el texto visible en unidades UTF-16, que es como Telegram mide el
     límite. Lanza ErrorTelegram ante cualquier fallo, sin incluir la URL ni el
-    token.
+    token. Con `silencioso=True`, Telegram no hace sonar la notificación.
     """
     if not isinstance(texto, str) or not texto:
         raise ErrorTelegram(
@@ -182,12 +213,16 @@ def enviar_mensaje(texto, credenciales, timeout=15):
         "text": texto,
         "parse_mode": "HTML",
         "link_preview_options": {"is_disabled": True},
+        "disable_notification": bool(silencioso),
     }
     return _peticion("sendMessage", datos, credenciales, timeout)
 
 
-def enviar_foto(foto, caption, credenciales, timeout=15):
-    """Envía una foto por URL con un caption HTML opcional."""
+def enviar_foto(foto, caption, credenciales, timeout=15, silencioso=False):
+    """Envía una foto por URL con un caption HTML opcional.
+
+    Con `silencioso=True`, Telegram no hace sonar la notificación.
+    """
     if not isinstance(foto, str) or not foto.strip():
         raise ErrorTelegram("La foto debe ser una URL válida.")
 
@@ -206,6 +241,7 @@ def enviar_foto(foto, caption, credenciales, timeout=15):
         )
 
     datos = {"photo": foto.strip()}
+    datos["disable_notification"] = bool(silencioso)
     if caption:
         datos["caption"] = caption
         datos["parse_mode"] = "HTML"
@@ -229,16 +265,19 @@ def _resultado(mensaje, ok, error, metodo):
 def enviar_mensajes(mensajes, credenciales, pausa=1.1):
     """Envía los mensajes y devuelve un resultado por cada uno.
 
-    Las fotos normales caen a texto si Telegram rechaza la imagen. Las fotos
-    con caption largo son opcionales: el texto completo que las acompaña es el
-    mensaje obligatorio. No se detiene al primer fallo.
+    El primer mensaje entregado con éxito suena; los siguientes se envían en
+    silencio. Las fotos normales caen a texto si Telegram rechaza la imagen.
+    Las fotos con caption largo son opcionales: el texto completo que las
+    acompaña es el mensaje obligatorio. No se detiene al primer fallo.
     """
     resultados = []
     total = len(mensajes)
+    primero_entregado = False
 
     for indice, mensaje in enumerate(mensajes):
         tipo = mensaje.get("tipo", "texto")
         obligatoria = bool(mensaje.get("obligatoria", True))
+        silencioso = primero_entregado
 
         if tipo == "foto" and mensaje.get("imagen"):
             try:
@@ -246,6 +285,7 @@ def enviar_mensajes(mensajes, credenciales, pausa=1.1):
                     mensaje.get("imagen"),
                     mensaje.get("caption") or "",
                     credenciales,
+                    silencioso=silencioso,
                 )
                 resultado = _resultado(
                     mensaje, True, None, "sendPhoto"
@@ -261,7 +301,9 @@ def enviar_mensajes(mensajes, credenciales, pausa=1.1):
                 else:
                     try:
                         enviar_mensaje(
-                            mensaje.get("texto") or "", credenciales
+                            mensaje.get("texto") or "",
+                            credenciales,
+                            silencioso=silencioso,
                         )
                         resultado = _resultado(
                             mensaje, True, None, "fallback_texto"
@@ -286,7 +328,11 @@ def enviar_mensajes(mensajes, credenciales, pausa=1.1):
                 )
         else:
             try:
-                enviar_mensaje(mensaje.get("texto") or "", credenciales)
+                enviar_mensaje(
+                    mensaje.get("texto") or "",
+                    credenciales,
+                    silencioso=silencioso,
+                )
                 resultado = _resultado(
                     mensaje, True, None, "sendMessage"
                 )
@@ -306,6 +352,8 @@ def enviar_mensajes(mensajes, credenciales, pausa=1.1):
                 )
 
         resultados.append(resultado)
+        if resultado["ok"]:
+            primero_entregado = True
 
         if indice < total - 1:
             time.sleep(pausa)
