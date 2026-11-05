@@ -49,7 +49,7 @@ jobs:
         shell: bash
         run: |
           if [ "${{ github.event_name }}" = "schedule" ]; then
-            historial=si
+            historial=no
             if [ "${{ vars.RADAR_PRODUCCION_ACTIVA }}" = "true" ]; then
               modo=produccion
             else
