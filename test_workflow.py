@@ -18,6 +18,16 @@ class TestWorkflow(unittest.TestCase):
         cls.texto = RUTA.read_text(encoding="utf-8")
         cls.lineas = cls.texto.splitlines()
 
+    def _bloque(self, nombre):
+        """Devuelve el texto de un paso concreto del workflow."""
+        marca = f"- name: {nombre}"
+        inicio = self.texto.index(marca)
+        resto = self.texto[inicio + 1:]
+        siguiente = resto.find("\n      - name: ")
+        if siguiente == -1:
+            return self.texto[inicio:]
+        return self.texto[inicio:inicio + 1 + siguiente]
+
     def test_limites_definidos_una_sola_vez(self):
         definicion = (
             'RADAR_LIMITES: "--max-categoria 10 --imagenes 2 --dias 2"'
@@ -25,10 +35,44 @@ class TestWorkflow(unittest.TestCase):
 
         self.assertEqual(self.texto.count(definicion), 1)
 
+    def test_input_historial_manual_por_defecto_no(self):
+        inicio = self.texto.index("      historial:\n")
+        bloque = self.texto[inicio:self.texto.index("\n\npermissions:")]
+
+        self.assertIn("default: no", bloque)
+        self.assertIn("type: choice", bloque)
+        self.assertIn("          - no", bloque)
+        self.assertIn("          - si", bloque)
+
+    def test_determinar_modo_publica_historial(self):
+        modo = self._bloque("Determinar modo")
+
+        self.assertIn("historial=si", modo)
+        self.assertIn(
+            'historial="${{ inputs.historial }}"',
+            modo,
+        )
+        self.assertIn(
+            'echo "historial=$historial" >> "$GITHUB_OUTPUT"',
+            modo,
+        )
+
+    def test_schedule_fuerza_historial_si(self):
+        modo = self._bloque("Determinar modo")
+        inicio_schedule = modo.index(
+            'if [ "${{ github.event_name }}" = "schedule" ]; then'
+        )
+        inicio_manual = modo.index("          else\n", inicio_schedule)
+        tramo_programado = modo[inicio_schedule:inicio_manual]
+
+        self.assertIn("historial=si", tramo_programado)
+        self.assertNotIn("inputs.historial", tramo_programado)
+
     def test_simulacion_usa_los_limites_sin_comillas(self):
+        simulacion = self._bloque("Simulación")
         comandos = [
             linea
-            for linea in self.lineas
+            for linea in simulacion.splitlines()
             if "noticias.py --telegram-simular" in linea
         ]
 
@@ -38,16 +82,90 @@ class TestWorkflow(unittest.TestCase):
         self.assertIn("--sin-historial", comandos[0])
         self.assertIn("--no-guardar", comandos[0])
 
-    def test_produccion_usa_los_limites_sin_comillas(self):
+    def test_simulacion_no_envia_ni_usa_secretos(self):
+        simulacion = self._bloque("Simulación")
+
+        self.assertIn(
+            "if: steps.modo.outputs.modo == 'simulacion'",
+            simulacion,
+        )
+        self.assertNotIn("TELEGRAM_BOT_TOKEN", simulacion)
+        self.assertNotIn("TELEGRAM_CHAT_ID", simulacion)
+        self.assertNotIn("secrets.", simulacion)
+        self.assertNotIn("noticias.py --telegram ", simulacion)
+
+    def test_produccion_con_historial_usa_los_limites_sin_comillas(self):
+        envio = self._bloque("Envío real")
         comandos = [
             linea
-            for linea in self.lineas
+            for linea in envio.splitlines()
             if "noticias.py --telegram --historial" in linea
         ]
 
         self.assertEqual(len(comandos), 1)
         self.assertTrue(comandos[0].rstrip().endswith("$RADAR_LIMITES"))
         self.assertNotIn('"$RADAR_LIMITES"', comandos[0])
+
+    def test_produccion_sin_historial_usa_comando_exacto(self):
+        envio = self._bloque("Envío real")
+
+        self.assertIn(
+            'if [ "${{ steps.modo.outputs.historial }}" = "si" ]; then',
+            envio,
+        )
+        self.assertIn(
+            "python -u noticias.py --telegram --sin-historial "
+            "--no-guardar $RADAR_LIMITES",
+            envio,
+        )
+        self.assertTrue(
+            any(
+                linea.strip()
+                == (
+                    "python -u noticias.py --telegram --sin-historial "
+                    "--no-guardar $RADAR_LIMITES"
+                )
+                for linea in envio.splitlines()
+            )
+        )
+
+    def test_produccion_con_historial_mantiene_comando_actual(self):
+        envio = self._bloque("Envío real")
+
+        self.assertIn(
+            "python -u noticias.py --telegram --historial "
+            '"$GITHUB_WORKSPACE/historial-repo/datos/historial.json" '
+            "$RADAR_LIMITES",
+            envio,
+        )
+
+    def test_envio_real_solo_en_produccion(self):
+        envio = self._bloque("Envío real")
+
+        self.assertIn(
+            "if: steps.modo.outputs.modo == 'produccion'",
+            envio,
+        )
+        self.assertIn("TELEGRAM_BOT_TOKEN", envio)
+        self.assertIn("TELEGRAM_CHAT_ID", envio)
+
+    def test_condiciones_de_historial_remoto(self):
+        condicion = (
+            "if: steps.modo.outputs.modo == 'produccion' "
+            "&& steps.modo.outputs.historial == 'si'"
+        )
+
+        for nombre in (
+            "Checkout de la rama historial",
+            "Validar historial",
+        ):
+            self.assertIn(condicion, self._bloque(nombre))
+
+        guardar = self._bloque("Guardar historial en la rama")
+        self.assertIn(
+            condicion + " && steps.radar.outcome == 'success'",
+            guardar,
+        )
 
     def test_horarios_y_zona_horaria_sin_cambios(self):
         for cron in ("17 7 * * *", "17 15 * * *", "17 23 * * *"):

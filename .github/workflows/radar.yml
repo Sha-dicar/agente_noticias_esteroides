@@ -18,6 +18,14 @@ on:
         options:
           - simulacion
           - produccion
+      historial:
+        description: 'usar la rama historial; no si todavía no existe'
+        required: true
+        default: no
+        type: choice
+        options:
+          - no
+          - si
 
 permissions:
   contents: write
@@ -41,6 +49,7 @@ jobs:
         shell: bash
         run: |
           if [ "${{ github.event_name }}" = "schedule" ]; then
+            historial=si
             if [ "${{ vars.RADAR_PRODUCCION_ACTIVA }}" = "true" ]; then
               modo=produccion
             else
@@ -48,9 +57,12 @@ jobs:
             fi
           else
             modo="${{ inputs.modo }}"
+            historial="${{ inputs.historial }}"
           fi
           echo "modo=$modo" >> "$GITHUB_OUTPUT"
+          echo "historial=$historial" >> "$GITHUB_OUTPUT"
           echo "Modo: $modo"
+          echo "Historial: $historial"
 
       - name: Programación desactivada
         if: steps.modo.outputs.modo == 'desactivado'
@@ -82,7 +94,7 @@ jobs:
         run: python -m unittest discover -v
 
       - name: Checkout de la rama historial
-        if: steps.modo.outputs.modo == 'produccion'
+        if: steps.modo.outputs.modo == 'produccion' && steps.modo.outputs.historial == 'si'
         uses: actions/checkout@v7
         with:
           ref: historial
@@ -91,7 +103,7 @@ jobs:
           persist-credentials: true
 
       - name: Validar historial
-        if: steps.modo.outputs.modo == 'produccion'
+        if: steps.modo.outputs.modo == 'produccion' && steps.modo.outputs.historial == 'si'
         shell: bash
         run: |
           python - <<'PY'
@@ -132,14 +144,18 @@ jobs:
             echo "codigo=1" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          python -u noticias.py --telegram --historial "$GITHUB_WORKSPACE/historial-repo/datos/historial.json" $RADAR_LIMITES
+          if [ "${{ steps.modo.outputs.historial }}" = "si" ]; then
+            python -u noticias.py --telegram --historial "$GITHUB_WORKSPACE/historial-repo/datos/historial.json" $RADAR_LIMITES
+          else
+            python -u noticias.py --telegram --sin-historial --no-guardar $RADAR_LIMITES
+          fi
           codigo=$?
           echo "codigo=$codigo" >> "$GITHUB_OUTPUT"
           exit 0
 
       - name: Guardar historial en la rama
         id: guardar
-        if: steps.modo.outputs.modo == 'produccion' && steps.radar.outcome == 'success'
+        if: steps.modo.outputs.modo == 'produccion' && steps.modo.outputs.historial == 'si' && steps.radar.outcome == 'success'
         shell: bash
         working-directory: historial-repo
         run: |

@@ -631,6 +631,27 @@ def construir_radar(categorias, dias, max_fuente, max_categoria, registro):
     }
 
 
+def normalizar_motivo(motivo, limite=200):
+    """Deja el motivo en una sola línea, sin URLs y con longitud limitada."""
+    texto = " ".join(str(motivo or "").split())
+    texto = re.sub(r"https?://\S+", "[url omitida]", texto)
+    return texto[:limite]
+
+
+def mostrar_avisos(radar):
+    """Muestra las fuentes fallidas sin incluir URL ni datos sensibles."""
+    avisos = radar.get("avisos") or []
+    if not avisos:
+        return
+
+    print("Fuentes con error:")
+    for aviso in avisos:
+        categoria = aviso.get("categoria") or "sin categoría"
+        fuente = aviso.get("fuente") or "sin nombre"
+        motivo = normalizar_motivo(aviso.get("motivo")) or "sin detalle"
+        print(f"- {categoria} / {fuente}: {motivo}")
+
+
 def mostrar_radar(radar, max_descripcion):
     """Imprime el radar calculado exactamente como la versión anterior."""
     for categoria in radar["categorias"]:
@@ -906,6 +927,8 @@ def main():
             argumentos.max_categoria,
             registro,
         )
+        if argumentos.telegram or argumentos.telegram_simular:
+            mostrar_avisos(radar)
         if _todas_las_fuentes_fallaron(radar):
             print(
                 "Todas las fuentes fallaron; no se enviará ni se guardará nada."

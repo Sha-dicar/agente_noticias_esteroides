@@ -782,5 +782,155 @@ class TestHistorialTelegram(unittest.TestCase):
         self.assertEqual(contenido_final, contenido)
 
 
+class TestAvisosFuentes(unittest.TestCase):
+    def test_normaliza_y_limita_motivo(self):
+        motivo = "Error\n\n  HTTP   500\t" + ("x" * 250)
+
+        normalizado = noticias.normalizar_motivo(motivo)
+
+        self.assertEqual(len(normalizado), 200)
+        self.assertNotIn("\n", normalizado)
+        self.assertNotIn("\t", normalizado)
+        self.assertNotIn("  ", normalizado)
+        self.assertTrue(normalizado.startswith("Error HTTP 500 "))
+
+    def test_no_muestra_bloque_sin_avisos(self):
+        salida = io.StringIO()
+
+        with redirect_stdout(salida):
+            noticias.mostrar_avisos({"avisos": []})
+
+        self.assertEqual(salida.getvalue(), "")
+
+    def test_muestra_categoria_fuente_y_motivo_sin_url(self):
+        radar = {
+            "avisos": [
+                {
+                    "categoria": "cat",
+                    "fuente": "Fuente caída",
+                    "motivo": (
+                        "HTTP 500: error interno "
+                        "https://example.com/feed"
+                    ),
+                    "url": "https://example.com/otra-url",
+                }
+            ]
+        }
+        salida = io.StringIO()
+
+        with redirect_stdout(salida):
+            noticias.mostrar_avisos(radar)
+
+        texto = salida.getvalue()
+        self.assertIn("cat", texto)
+        self.assertIn("Fuente caída", texto)
+        self.assertIn("HTTP 500: error interno", texto)
+        self.assertIn("[url omitida]", texto)
+        self.assertNotIn("https://example.com/feed", texto)
+        self.assertNotIn("https://example.com/otra-url", texto)
+
+    def test_simulacion_muestra_avisos_y_sigue_siendo_segura(self):
+        radar = crear_radar([])
+        radar["resumen"] = {"fuentes_consultadas": 2, "con_error": 1}
+        radar["avisos"] = [
+            {
+                "categoria": "cat",
+                "fuente": "Fuente caída",
+                "motivo": "Timeout de 15 segundos.",
+                "url": "https://example.com/feed",
+            }
+        ]
+
+        contexto = ejecutar_main(
+            ["--telegram-simular"],
+            radar,
+            [],
+            [],
+            devolver_contexto=True,
+        )
+
+        self.assertIn("Fuente caída", contexto["salida"])
+        self.assertIn("Timeout de 15 segundos.", contexto["salida"])
+        self.assertNotIn("https://example.com/feed", contexto["salida"])
+        contexto["leer_credenciales"].assert_not_called()
+        contexto["enviar_mensajes"].assert_not_called()
+        contexto["registrar"].assert_not_called()
+        contexto["guardar"].assert_not_called()
+        self.assertEqual(contexto["codigo"], 0)
+
+    def test_produccion_muestra_avisos_y_mantiene_envio_e_historial(self):
+        noticia = crear_noticia("Primera")
+        radar = crear_radar([noticia])
+        radar["resumen"] = {"fuentes_consultadas": 2, "con_error": 1}
+        radar["avisos"] = [
+            {
+                "categoria": "cat",
+                "fuente": "Fuente caída",
+                "motivo": "HTTP 403: acceso denegado",
+            }
+        ]
+        mensajes = [
+            {
+                "tipo": "texto",
+                "categoria": "cat",
+                "noticias": [noticia],
+                "texto": "Primera",
+                "obligatoria": True,
+            }
+        ]
+        resultados = [
+            {"ok": True, "error": None, "obligatoria": True}
+        ]
+
+        contexto = ejecutar_main(
+            ["--telegram"],
+            radar,
+            mensajes,
+            resultados,
+            devolver_contexto=True,
+        )
+
+        self.assertIn("Fuente caída", contexto["salida"])
+        self.assertIn("HTTP 403: acceso denegado", contexto["salida"])
+        contexto["enviar_mensajes"].assert_called_once_with(
+            mensajes,
+            {
+                "TELEGRAM_BOT_TOKEN": "token-de-prueba",
+                "TELEGRAM_CHAT_ID": "1",
+            },
+        )
+        contexto["registrar"].assert_called_once()
+        contexto["guardar"].assert_called_once()
+        self.assertEqual(contexto["codigo"], 0)
+
+    def test_todas_las_fuentes_fallidas_muestran_avisos(self):
+        radar = crear_radar([])
+        radar["resumen"] = {"fuentes_consultadas": 1, "con_error": 1}
+        radar["avisos"] = [
+            {
+                "categoria": "cat",
+                "fuente": "Fuente caída",
+                "motivo": "Error de conexión: fallo simulado",
+            }
+        ]
+
+        contexto = ejecutar_main(
+            ["--telegram-simular"],
+            radar,
+            [],
+            [],
+            devolver_contexto=True,
+        )
+
+        self.assertIn("Fuente caída", contexto["salida"])
+        self.assertIn(
+            "Error de conexión: fallo simulado",
+            contexto["salida"],
+        )
+        contexto["formatear_radar"].assert_not_called()
+        contexto["enviar_mensajes"].assert_not_called()
+        self.assertEqual(contexto["codigo"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()
