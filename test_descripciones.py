@@ -198,6 +198,148 @@ class TestSeleccionDescripcion(unittest.TestCase):
         self.assertNotIn("Uno", resultado)
 
 
+class TestFallbackDescripcion(unittest.TestCase):
+    def test_combina_fragmentos_complementarios_cortos(self):
+        entrada = {
+            "summary": "<p>El banco central subió los tipos de interés.</p>",
+            "content": [
+                {"value": "<p>La medida encarece las hipotecas variables.</p>"}
+            ],
+        }
+
+        resultado = fuentes.descripcion_para_noticia(
+            entrada, LIMPIAR, "Titular"
+        )
+
+        self.assertIn("El banco central", resultado)
+        self.assertIn("La medida encarece", resultado)
+        self.assertIn("\n\n", resultado)
+
+    def test_no_combina_fragmento_insignificante(self):
+        entrada = {
+            "summary": "Corto",
+            "content": [{"value": "<p>Este texto es más largo.</p>"}],
+        }
+
+        self.assertEqual(
+            fuentes.descripcion_para_noticia(entrada, LIMPIAR, "Titular"),
+            "Este texto es más largo.",
+        )
+
+    def test_mantiene_descripcion_larga_exacta(self):
+        larga = "Contenido " * 30
+        entrada = {
+            "summary": "Resumen corto.",
+            "content": [{"value": larga}],
+        }
+
+        self.assertEqual(
+            fuentes.descripcion_para_noticia(entrada, LIMPIAR, "Titular"),
+            LIMPIAR(larga),
+        )
+
+    def test_no_repite_el_titulo(self):
+        entrada = {
+            "title": "Titular",
+            "summary": "<p>Titular</p>",
+            "content": [
+                {
+                    "value": (
+                        "<p>Texto complementario con información útil.</p>"
+                    )
+                }
+            ],
+        }
+
+        resultado = fuentes.descripcion_para_noticia(
+            entrada, LIMPIAR, "Titular"
+        )
+
+        self.assertNotIn("Titular", resultado)
+        self.assertIn("Texto complementario", resultado)
+
+    def test_no_repite_frases_entre_candidatos(self):
+        entrada = {
+            "summary": (
+                "<p>La medida afecta a las hipotecas. El euríbor sube.</p>"
+            ),
+            "content": [
+                {
+                    "value": (
+                        "<p>El euríbor sube. Los bancos revisan precios.</p>"
+                    )
+                }
+            ],
+        }
+
+        resultado = fuentes.descripcion_para_noticia(
+            entrada, LIMPIAR, "Titular"
+        )
+
+        self.assertEqual(resultado.count("El euríbor sube."), 1)
+        self.assertIn("Los bancos revisan precios.", resultado)
+
+    def test_no_usa_media_text_ni_metadatos(self):
+        entrada = {
+            "title": "Titular",
+            "media_text": "Pie de foto con información que no es el resumen.",
+            "author": "Autor",
+            "tags": [{"term": "IA"}],
+        }
+
+        self.assertEqual(
+            fuentes.descripcion_para_noticia(entrada, LIMPIAR, "Titular"),
+            "",
+        )
+
+    def test_titulo_solo_no_se_usa_como_descripcion(self):
+        entrada = {"title": "Titular", "summary": "<p>Titular</p>"}
+
+        self.assertEqual(
+            fuentes.descripcion_para_noticia(entrada, LIMPIAR, "Titular"),
+            "",
+        )
+
+    def test_normalizar_entrada_usa_el_fallback(self):
+        entrada = {
+            "title": "Titular",
+            "link": "https://example.com/noticia",
+            "summary": "<p>El banco central subió los tipos.</p>",
+            "content": [
+                {"value": "<p>La medida encarece las hipotecas.</p>"}
+            ],
+        }
+
+        noticia = fuentes.normalizar_entrada(
+            entrada,
+            "Fuente",
+            "categoria",
+            "tipo",
+            "es",
+            noticias.limpiar_descripcion,
+        )
+
+        self.assertIn("El banco central", noticia["descripcion"])
+        self.assertIn("La medida encarece", noticia["descripcion"])
+
+    def test_normalizar_entrada_sin_campos_no_inventa(self):
+        entrada = {
+            "title": "Solo título",
+            "link": "https://example.com/noticia",
+        }
+
+        noticia = fuentes.normalizar_entrada(
+            entrada,
+            "Hugging Face",
+            "ia",
+            "actualidad",
+            "en",
+            noticias.limpiar_descripcion,
+        )
+
+        self.assertEqual(noticia["descripcion"], "")
+
+
 class TestIntegracionNoticias(unittest.TestCase):
     def test_limpiar_descripcion_conserva_parrafos(self):
         self.assertEqual(

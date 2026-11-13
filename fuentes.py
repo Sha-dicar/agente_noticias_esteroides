@@ -17,6 +17,14 @@ CABECERAS = {
     "User-Agent": "agente-noticias-personal/0.1 (uso personal, aprendizaje)"
 }
 
+# Umbral orientativo: no decide si una descripción es buena, solo si merece la
+# pena comprobar otros campos del feed por si aportan contexto adicional.
+UMBRAL_DESCRIPCION_CORTA = 160
+
+# Para no añadir fragmentos sueltos ("Corto", "Leer", etc.) al fallback.
+MINIMO_CARACTERES_FRAGMENTO = 20
+MINIMO_PALABRAS_FRAGMENTO = 4
+
 _RE_DIMENSION = re.compile(r"^\s*(\d+)")
 _RE_ESPACIOS = re.compile(r"[ \t\f\v]+")
 
@@ -246,13 +254,8 @@ def _esta_contenido(texto, otro):
     return re.search(patron, otro) is not None
 
 
-def descripcion_mas_larga(entrada, limpiar):
-    """Elige la descripción limpia más informativa entre los candidatos.
-
-    Se revisan summary, description y todos los valores de content. Después
-    de limpiar, se eliminan duplicados exactos y candidatos contenidos por
-    otro más largo. No se concatenan campos distintos.
-    """
+def _candidatos_descripcion(entrada, limpiar):
+    """Devuelve los textos limpios de summary, description y content."""
     candidatos = []
     for campo in ("summary", "description"):
         valor = entrada.get(campo)
@@ -271,13 +274,14 @@ def descripcion_mas_larga(entrada, limpiar):
         texto = limpiar(bruto)
         if texto and texto not in limpios:
             limpios.append(texto)
+    return limpios
 
-    if not limpios:
-        return ""
 
+def _candidatos_utiles(limpios):
+    """Quita candidatos contenidos dentro de otro candidato más largo."""
     # Solo descartamos cuando el texto completo está incluido en otro. No se
     # usan comparaciones difusas ni se modifican mayúsculas para comparar.
-    utiles = [
+    return [
         texto
         for texto in limpios
         if not any(
@@ -286,7 +290,118 @@ def descripcion_mas_larga(entrada, limpiar):
         )
     ]
 
+
+def descripcion_mas_larga(entrada, limpiar):
+    """Elige la descripción limpia más informativa entre los candidatos.
+
+    Se revisan summary, description y todos los valores de content. Después
+    de limpiar, se eliminan duplicados exactos y candidatos contenidos por
+    otro más largo. No se concatenan campos distintos.
+    """
+    utiles = _candidatos_utiles(_candidatos_descripcion(entrada, limpiar))
     return max(utiles, key=len, default="")
+
+
+def _quitar_titulo_simple(texto, titulo):
+    """Quita un título repetido al principio, sin tocar el resto del texto.
+
+    Es una comprobación sencilla para el fallback. La limpieza definitiva de
+    la noticia sigue haciéndose en noticias.limpiar_descripcion_noticia().
+    """
+    if not titulo:
+        return texto
+
+    texto_plano = " ".join(texto.split())
+    titulo_plano = " ".join(titulo.split())
+    if not texto_plano or not titulo_plano:
+        return texto
+    if not texto_plano.casefold().startswith(titulo_plano.casefold()):
+        return texto
+
+    resto = texto_plano[len(titulo_plano):]
+    if resto and resto[0] not in " \t\r\n-—:.,;|":
+        return texto
+    return resto.lstrip(" \t\r\n-—:.,;|")
+
+
+def _fragmentos(texto):
+    """Separa un texto en frases para no repetir fragmentos completos."""
+    fragmentos = []
+    for parrafo in re.split(r"\n\s*\n", texto):
+        for frase in re.split(r"(?<=[.!?…])\s+", parrafo):
+            frase = frase.strip()
+            if frase:
+                fragmentos.append(frase)
+    return fragmentos
+
+
+def _texto_ya_presente(texto, partes):
+    """Comprueba si una frase ya está en el texto que llevamos."""
+    texto_cmp = texto.casefold()
+    for parte in partes:
+        parte_cmp = parte.casefold()
+        if _esta_contenido(texto_cmp, parte_cmp):
+            return True
+        if _esta_contenido(parte_cmp, texto_cmp):
+            return True
+    return False
+
+
+def _fragmento_aporta(fragmento):
+    """Evita añadir palabras sueltas o fragmentos sin contexto."""
+    return (
+        len(fragmento) >= MINIMO_CARACTERES_FRAGMENTO
+        and len(fragmento.split()) >= MINIMO_PALABRAS_FRAGMENTO
+    )
+
+
+def _combinar_descripcion(candidatos, titulo):
+    """Combina fragmentos nuevos de candidatos cortos, sin repetir texto."""
+    if not candidatos:
+        return ""
+
+    seleccionada = max(candidatos, key=len)
+    principal = _quitar_titulo_simple(seleccionada, titulo)
+    partes = [principal] if principal else []
+
+    for candidato in candidatos:
+        if candidato == seleccionada:
+            continue
+
+        texto = _quitar_titulo_simple(candidato, titulo)
+        if not texto:
+            continue
+
+        nuevos = []
+        for fragmento in _fragmentos(texto):
+            if not _fragmento_aporta(fragmento):
+                continue
+            if _texto_ya_presente(fragmento, partes + nuevos):
+                continue
+            nuevos.append(fragmento)
+
+        if nuevos:
+            partes.append(" ".join(nuevos))
+
+    return "\n\n".join(partes)
+
+
+def descripcion_para_noticia(entrada, limpiar, titulo=""):
+    """Elige la descripción y la amplía solo si es corta y hay texto nuevo.
+
+    Las descripciones que ya alcanzan el umbral se devuelven exactamente como
+    están. Por debajo del umbral se intenta añadir información complementaria
+    de summary, description o content. No se usan media_text ni metadatos.
+    """
+    utiles = _candidatos_utiles(_candidatos_descripcion(entrada, limpiar))
+    if not utiles:
+        return ""
+
+    seleccionada = max(utiles, key=len)
+    if len(seleccionada) >= UMBRAL_DESCRIPCION_CORTA:
+        return seleccionada
+
+    return _combinar_descripcion(utiles, titulo)
 
 
 def _como_lista(valor):
@@ -471,16 +586,19 @@ def normalizar_entrada(entrada, fuente, categoria, tipo, idioma, limpiar):
     filtrar_por_antigüedad() de noticias.py sin modificarla.
     """
     imagenes = extraer_imagenes(entrada)
+    titulo = (
+        " ".join(html.unescape(entrada.get("title") or "").split())
+        or "(sin título)"
+    )
     return {
-        "titulo": " ".join(
-            html.unescape(entrada.get("title") or "").split()
-        )
-        or "(sin título)",
+        "titulo": titulo,
         "enlace": entrada.get("link") or "(sin enlace)",
         "fuente": fuente,
         "categoria": categoria,
         "fecha": fecha_utc(entrada),
-        "descripcion": descripcion_mas_larga(entrada, limpiar),
+        "descripcion": descripcion_para_noticia(
+            entrada, limpiar, titulo
+        ),
         "imagen": imagenes[0] if imagenes else None,
         "tipo": tipo,
         "idioma": idioma,

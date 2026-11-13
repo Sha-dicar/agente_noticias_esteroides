@@ -41,7 +41,7 @@ jobs:
     env:
       TZ: Europe/Madrid
       # Se usa sin comillas en los comandos para que bash lo separe en argumentos.
-      RADAR_LIMITES: "--max-categoria 10 --imagenes 2 --dias 2"
+      RADAR_LIMITES: "--max-categoria 10 --dias 2"
 
     steps:
       - name: Determinar modo

@@ -469,9 +469,85 @@ def esta_excluida(noticia, excluir):
     return False
 
 
-def procesar_fuente(fuente, categoria, dias, maximo, limpiar, registro):
+# Estos filtros son deliberadamente específicos. No se aplican palabras
+# genéricas como "precio", "comprar", "oferta" o "gratis": esas palabras
+# aparecen en noticias tecnológicas, económicas y deportivas que sí queremos.
+RE_QUIZ_DEPORTES = re.compile(
+    r"(?i)\b(quiz|quizzes|trivia|cuestionario|cuestionarios|"
+    r"concurso de preguntas|concursos de preguntas|brainteaser)\b"
+)
+
+# En Gigantes el patrón de URL es la señal principal. Este título solo se usa
+# como respaldo para promociones muy concretas de libros, regalos o sorteos.
+# No incluye "suscripción" a propósito para no descartar noticias legítimas.
+RE_PROMO_GIGANTES = re.compile(
+    r"(?i)\b(gratis|gratuito|gratuita)\b.*\b(libro|promoci[oó]n|regalo|sorteo)\b"
+)
+
+
+def _host_y_ruta(url):
+    """Devuelve (host, ruta) en minúsculas o ("", "") si la URL no es válida."""
+    try:
+        partes = urllib.parse.urlsplit(url)
+    except ValueError:
+        return "", ""
+
+    host = (partes.hostname or "").lower().rstrip(".")
+    return host, partes.path.lower()
+
+
+def _es_dominio(host, dominio):
+    """Indica si el host es el dominio indicado o un subdominio suyo."""
+    return host == dominio or host.endswith("." + dominio)
+
+
+def motivo_descarte_contenido(noticia):
+    """Devuelve el motivo para descartar una noticia, o None si se mantiene.
+
+    Se usan solo el título, el enlace y la categoría. No se analizan las
+    descripciones porque contienen textos de patrocinio, avisos de producto y
+    ofertas que no deben afectar a la selección.
+    """
+    host, ruta = _host_y_ruta(noticia.get("enlace") or "")
+    titulo = noticia.get("titulo") or ""
+    categoria = noticia.get("categoria") or ""
+
+    # Comentarios personales de Hacker News publicados por Simon Willison.
+    if _es_dominio(host, "simonwillison.net") and re.search(
+        r"/hn-\d+/?$", ruta
+    ):
+        return "hacker_news"
+
+    # Secciones comerciales identificadas por su URL estable.
+    if _es_dominio(host, "xataka.com") and ruta.startswith("/seleccion/"):
+        return "comercial"
+    if _es_dominio(host, "marca.com") and ruta.startswith(
+        "/regalos-promociones/"
+    ):
+        return "comercial"
+    if _es_dominio(host, "gigantes.com"):
+        if "gratis-suscripcion" in ruta or RE_PROMO_GIGANTES.search(titulo):
+            return "comercial"
+
+    # Los quizzes deportivos se detectan solo por el título y la categoría.
+    if categoria in ("futbol", "baloncesto") and RE_QUIZ_DEPORTES.search(
+        titulo
+    ):
+        return "quiz"
+
+    return None
+
+
+def procesar_fuente(
+    fuente, categoria, dias, maximo, limpiar, registro, contadores=None
+):
     """Descarga una fuente y devuelve (noticias, sin_fecha, excluidas,
-    ya_vistas, duplicadas, motivo)."""
+    ya_vistas, duplicadas, motivo).
+
+    Si se pasa `contadores`, se acumula en `contadores["contenido"]` el número
+    de noticias descartadas por los filtros de contenido. Así el retorno de la
+    función no cambia y la integración sigue siendo sencilla.
+    """
     feed, motivo = fuentes.descargar_feed(fuente["url"])
     if feed is None:
         return [], 0, 0, 0, 0, motivo
@@ -497,7 +573,21 @@ def procesar_fuente(fuente, categoria, dias, maximo, limpiar, registro):
 
     noticias = filtrar_por_antigüedad(noticias, dias)
 
-    # Orden: fecha, excluidas, ya vistas, orden, duplicados y recorte.
+    # Los filtros editoriales se aplican antes de los topes por fuente y del
+    # historial: una noticia descartada no debe consumir un hueco ni marcarse
+    # como vista.
+    total_antes = len(noticias)
+    noticias = [
+        noticia
+        for noticia in noticias
+        if motivo_descarte_contenido(noticia) is None
+    ]
+    if contadores is not None:
+        contadores["contenido"] = contadores.get("contenido", 0) + (
+            total_antes - len(noticias)
+        )
+
+    # Orden: contenido, excluidas, ya vistas, orden, duplicados y recorte.
     excluir = fuente.get("excluir")
     total_antes = len(noticias)
     noticias = [
@@ -556,6 +646,7 @@ def construir_radar(categorias, dias, max_fuente, max_categoria, registro):
         excluidas = 0
         ya_vistas = 0
         duplicadas = 0
+        contadores_contenido = {"contenido": 0}
 
         for fuente in categoria["fuentes"]:
             if peticiones:
@@ -578,6 +669,7 @@ def construir_radar(categorias, dias, max_fuente, max_categoria, registro):
                 max_fuente,
                 limpiar_descripcion,
                 registro,
+                contadores_contenido,
             )
             if motivo:
                 total_errores += 1
@@ -617,6 +709,7 @@ def construir_radar(categorias, dias, max_fuente, max_categoria, registro):
                     "excluidas": excluidas,
                     "duplicadas": duplicadas,
                     "ya_vistas": ya_vistas,
+                    "contenido": contadores_contenido["contenido"],
                 },
             }
         )
@@ -653,7 +746,7 @@ def mostrar_avisos(radar):
 
 
 def mostrar_radar(radar, max_descripcion):
-    """Imprime el radar calculado exactamente como la versión anterior."""
+    """Imprime el radar calculado y el resumen de descartes."""
     for categoria in radar["categorias"]:
         print(f"=== {categoria['titulo']} ===")
 
@@ -680,8 +773,16 @@ def mostrar_radar(radar, max_descripcion):
         excluidas = categoria["omitidas"]["excluidas"]
         duplicadas = categoria["omitidas"]["duplicadas"]
         ya_vistas = categoria["omitidas"]["ya_vistas"]
+        contenido = categoria["omitidas"].get("contenido", 0)
         if sin_fecha:
             partes.append(f"{sin_fecha} sin fecha")
+        if contenido:
+            texto_contenido = elegir_plural(
+                contenido,
+                "descartada por contenido",
+                "descartadas por contenido",
+            )
+            partes.append(f"{contenido} {texto_contenido}")
         if excluidas:
             partes.append(
                 f"{excluidas} "

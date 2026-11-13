@@ -68,16 +68,26 @@ def formato_mediana(valor):
 
 
 def url_https_valida(url):
-    """Comprueba solo el formato: HTTPS y un dominio identificable.
+    """Comprueba el formato con las mismas reglas que usa el radar.
 
-    Es una regla práctica del diagnóstico, no una garantía de que la URL
-    exista o sea accesible. No se descarga nada para comprobarlo.
+    Solo acepta HTTPS con un dominio identificable. No se comprueba si la URL
+    existe: no se descarga nada.
     """
-    if not isinstance(url, str) or not url.strip():
+    if not isinstance(url, str):
+        return False
+
+    url = url.strip()
+    if not url or "\\" in url:
+        return False
+    if any(
+        caracter.isspace() or ord(caracter) < 32 or ord(caracter) == 127
+        for caracter in url
+    ):
         return False
 
     try:
-        partes = urllib.parse.urlsplit(url.strip())
+        partes = urllib.parse.urlsplit(url)
+        _ = partes.port
     except ValueError:
         return False
 
@@ -85,11 +95,15 @@ def url_https_valida(url):
         return False
 
     host = partes.hostname
-    if not host or "." not in host or host.lower() == "localhost":
+    if not host:
         return False
 
-    # Las direcciones IP literales no se consideran dominios identificables
-    # para este diagnóstico.
+    host = host.lower().rstrip(".")
+    if not host or "." not in host:
+        return False
+    if host == "localhost" or host.endswith(".localhost"):
+        return False
+
     try:
         ipaddress.ip_address(host)
     except ValueError:
@@ -117,17 +131,16 @@ def como_lista(valor):
 
 
 def es_elemento_imagen(elemento):
-    """Comprueba que un elemento multimedia sea realmente una imagen.
+    """Comprueba que un elemento multimedia sea una imagen para el radar.
 
-    No basta con que exista media_content: YouTube, por ejemplo, puede usar
-    ese campo para reproductores de vídeo.
+    El proyecto solo acepta elementos cuyo ``type`` empieza por ``image/``.
+    Un ``medium=image`` sin ese tipo no se considera imagen.
     """
     if not isinstance(elemento, dict):
         return False
 
-    tipo = str(elemento.get("type") or "").lower()
-    medio = str(elemento.get("medium") or "").lower()
-    return tipo.startswith("image/") or medio == "image"
+    tipo = str(elemento.get("type") or "").strip().lower()
+    return tipo.startswith("image/")
 
 
 def imagenes_de_campos(entrada):
@@ -148,7 +161,7 @@ def imagenes_de_campos(entrada):
             continue
         url = elemento.get("url") or elemento.get("href")
         if url_https_valida(url):
-            resultado["media_thumbnail"].append(url)
+            resultado["media_thumbnail"].append(url.strip())
         else:
             resultado["urls_invalidas"] += 1
 
@@ -157,7 +170,7 @@ def imagenes_de_campos(entrada):
             continue
         url = elemento.get("url") or elemento.get("href")
         if url_https_valida(url):
-            resultado["media_content"].append(url)
+            resultado["media_content"].append(url.strip())
         else:
             resultado["urls_invalidas"] += 1
 
@@ -166,7 +179,7 @@ def imagenes_de_campos(entrada):
             continue
         url = elemento.get("href") or elemento.get("url")
         if url_https_valida(url):
-            resultado["enclosures"].append(url)
+            resultado["enclosures"].append(url.strip())
         else:
             resultado["urls_invalidas"] += 1
 
@@ -315,6 +328,49 @@ def valores_contenido(entrada):
     return valores
 
 
+def bloques_html(entrada):
+    """Devuelve los bloques donde el radar busca imágenes HTML."""
+    bloques = []
+    for campo in ("description", "summary"):
+        valor = entrada.get(campo)
+        if isinstance(valor, str) and valor.strip():
+            bloques.append(valor)
+    bloques.extend(valores_contenido(entrada))
+    return bloques
+
+
+def analizar_html(entrada):
+    """Analiza las imágenes HTML bloque a bloque, como hace el radar."""
+    resultado = {
+        "aceptadas": [],
+        "descartadas_tamano": 0,
+        "descartadas_url": 0,
+    }
+    for bloque in bloques_html(entrada):
+        parcial = imagenes_html(bloque)
+        resultado["aceptadas"].extend(parcial["aceptadas"])
+        resultado["descartadas_tamano"] += parcial["descartadas_tamano"]
+        resultado["descartadas_url"] += parcial["descartadas_url"]
+    return resultado
+
+
+def imagenes_extraidas(entrada):
+    """Devuelve las URLs de imagen en el mismo orden que el radar."""
+    campos = imagenes_de_campos(entrada)
+    urls = []
+    for clave in ("media_thumbnail", "media_content", "enclosures"):
+        urls.extend(campos[clave])
+    urls.extend(analizar_html(entrada)["aceptadas"])
+
+    unicas = []
+    vistas = set()
+    for url in urls:
+        if url not in vistas:
+            vistas.add(url)
+            unicas.append(url)
+    return unicas
+
+
 def candidatos_descripcion(entrada):
     """Devuelve los campos simples y todos los valores de content."""
     simples = []
@@ -326,13 +382,25 @@ def candidatos_descripcion(entrada):
 
 
 def limpiar_actual(titulo, texto, fuente):
-    """Reproduce exactamente la limpieza usada hoy por el radar."""
-    limpio = fuentes.limpiar_texto(texto)
+    """Aplica la limpieza de HTML y la limpieza final del radar.
+
+    Se usa para comparar los campos simples. La descripción real se obtiene
+    con descripcion_actual(), que además reutiliza la selección del radar.
+    """
+    limpio = fuentes.limpiar_texto_con_parrafos(texto)
     return noticias.limpiar_descripcion_noticia(titulo, limpio, fuente).strip()
 
 
+def descripcion_actual(entrada, titulo, fuente):
+    """Obtiene la descripción tal como la selecciona el radar."""
+    limpia = fuentes.descripcion_para_noticia(
+        entrada, noticias.limpiar_descripcion, titulo
+    )
+    return noticias.limpiar_descripcion_noticia(titulo, limpia, fuente).strip()
+
+
 def limpiar_parrafos(titulo, texto, fuente):
-    """Variante experimental: conserva párrafos y aplica la limpieza final."""
+    """Referencia independiente: conserva párrafos y aplica la limpieza final."""
     limpio = limpiar_con_parrafos(texto)
     return noticias.limpiar_descripcion_noticia(titulo, limpio, fuente).strip()
 
@@ -350,25 +418,24 @@ def mejor_candidato(candidatos, limpiar):
 
 
 def analizar_descripcion(entrada, nombre_fuente):
-    """Compara la limpieza actual, todos los content y la variante párrafos."""
+    """Compara la descripción real con variantes de referencia."""
     titulo = " ".join(html.unescape(entrada.get("title") or "").split())
     titulo = titulo or "(sin título)"
     fuente = nombre_fuente
 
     simples, contenidos = candidatos_descripcion(entrada)
-    # La limpieza actual solo mira el primer elemento de content.
-    actuales = simples + contenidos[:1]
     todos = simples + contenidos
 
-    bruto_actual, texto_actual = mejor_candidato(
-        actuales, lambda texto: limpiar_actual(titulo, texto, fuente)
-    )
-    _, texto_todos = mejor_candidato(
-        todos, lambda texto: limpiar_actual(titulo, texto, fuente)
+    # La descripción real se delega en fuentes.descripcion_mas_larga para no
+    # repetir aquí la selección, los duplicados ni el descarte de contenidos.
+    texto_actual = descripcion_actual(entrada, titulo, fuente)
+    _, texto_simples = mejor_candidato(
+        simples, lambda texto: limpiar_actual(titulo, texto, fuente)
     )
     _, texto_parrafos = mejor_candidato(
         todos, lambda texto: limpiar_parrafos(titulo, texto, fuente)
     )
+    bruto_mas_largo = max(todos, key=len, default="")
 
     return {
         "tiene_description": isinstance(entrada.get("description"), str)
@@ -378,10 +445,16 @@ def analizar_descripcion(entrada, nombre_fuente):
         "tiene_content": bool(contenidos),
         "content_piezas": len(como_lista(entrada.get("content"))),
         "content_multiple": len(como_lista(entrada.get("content"))) > 1,
-        "bruta": len(bruto_actual),
+        "bruta": len(bruto_mas_largo),
         "actual": len(texto_actual),
-        "todos": len(texto_todos),
+        "simples": len(texto_simples),
         "parrafos": len(texto_parrafos),
+        "vacia_actual": len(texto_actual) == 0,
+        "bajo80_actual": len(texto_actual) < 80,
+        "bajo160_actual": (
+            len(texto_actual) < fuentes.UMBRAL_DESCRIPCION_CORTA
+        ),
+        "bajo200_actual": len(texto_actual) < 200,
         "sobre200_actual": len(texto_actual) > 200,
         "sobre200_parrafos": len(texto_parrafos) > 200,
     }
@@ -390,13 +463,8 @@ def analizar_descripcion(entrada, nombre_fuente):
 def analizar_entrada(entrada, nombre_fuente):
     """Analiza imágenes y descripción de una sola entrada."""
     imagenes = imagenes_de_campos(entrada)
-    html_bloques = []
-    for campo in ("description", "summary"):
-        valor = entrada.get(campo)
-        if isinstance(valor, str) and valor.strip():
-            html_bloques.append(valor)
-    html_bloques.extend(valores_contenido(entrada))
-    html_resultado = imagenes_html("\n".join(html_bloques))
+    html_resultado = analizar_html(entrada)
+    urls = imagenes_extraidas(entrada)
 
     tiene_feed = bool(
         imagenes["media_thumbnail"]
@@ -412,22 +480,12 @@ def analizar_entrada(entrada, nombre_fuente):
     else:
         clasificacion = "sin_imagen"
 
-    ejemplo = None
-    for lista in (
-        imagenes["media_content"],
-        imagenes["media_thumbnail"],
-        imagenes["enclosures"],
-        html_resultado["aceptadas"],
-    ):
-        if lista:
-            ejemplo = lista[0]
-            break
-
     return {
         "imagenes": imagenes,
         "html": html_resultado,
+        "urls": urls,
         "clasificacion": clasificacion,
-        "ejemplo": ejemplo,
+        "ejemplo": urls[0] if urls else None,
         "descripcion": analizar_descripcion(entrada, nombre_fuente),
     }
 
@@ -447,6 +505,7 @@ def resultado_fallo(categoria, titulo_categoria, fuente, motivo):
         "clasificacion": {},
         "longitudes": {},
         "sobre200": {},
+        "cortas": {},
         "ejemplo": None,
     }
 
@@ -477,10 +536,11 @@ def analizar_fuente(categoria, titulo_categoria, fuente):
     longitudes = {
         "bruta": [],
         "actual": [],
-        "todos": [],
+        "simples": [],
         "parrafos": [],
     }
     sobre200 = {"actual": 0, "parrafos": 0}
+    cortas = {"vacias": 0, "bajo80": 0, "bajo160": 0, "bajo200": 0}
     ejemplo = None
 
     for entrada in entradas:
@@ -515,8 +575,16 @@ def analizar_fuente(categoria, titulo_categoria, fuente):
 
         longitudes["bruta"].append(descripcion["bruta"])
         longitudes["actual"].append(descripcion["actual"])
-        longitudes["todos"].append(descripcion["todos"])
+        longitudes["simples"].append(descripcion["simples"])
         longitudes["parrafos"].append(descripcion["parrafos"])
+        if descripcion["vacia_actual"]:
+            cortas["vacias"] += 1
+        if descripcion["bajo80_actual"]:
+            cortas["bajo80"] += 1
+        if descripcion["bajo160_actual"]:
+            cortas["bajo160"] += 1
+        if descripcion["bajo200_actual"]:
+            cortas["bajo200"] += 1
         if descripcion["sobre200_actual"]:
             sobre200["actual"] += 1
         if descripcion["sobre200_parrafos"]:
@@ -538,6 +606,7 @@ def analizar_fuente(categoria, titulo_categoria, fuente):
             for campo, valores in longitudes.items()
         },
         "sobre200": sobre200,
+        "cortas": cortas,
         "ejemplo": ejemplo,
         "listas_longitudes": longitudes,
     }
@@ -559,6 +628,7 @@ def mostrar_fuente(resultado):
     clasificacion = resultado["clasificacion"]
     longitudes = resultado["longitudes"]
     sobre200 = resultado["sobre200"]
+    cortas = resultado["cortas"]
 
     print(f"  Entradas: {total}")
     print(
@@ -591,13 +661,21 @@ def mostrar_fuente(resultado):
         "  Descripción (mediana de caracteres): "
         f"bruta {formato_mediana(longitudes['bruta'])}, "
         f"actual {formato_mediana(longitudes['actual'])}, "
-        f"todos los content {formato_mediana(longitudes['todos'])}, "
-        f"con párrafos {formato_mediana(longitudes['parrafos'])}"
+        f"solo summary/description {formato_mediana(longitudes['simples'])}, "
+        f"referencia con párrafos {formato_mediana(longitudes['parrafos'])}"
+    )
+    print(
+        "  Descripciones: "
+        f"vacías {cortas['vacias']}/{total}, "
+        f"<80 {cortas['bajo80']}/{total}, "
+        f"<{fuentes.UMBRAL_DESCRIPCION_CORTA} "
+        f"{cortas['bajo160']}/{total}, "
+        f"<200 {cortas['bajo200']}/{total}"
     )
     print(
         "  Textos >200: "
         f"actual {porcentaje(sobre200['actual'], total)}, "
-        f"con párrafos {porcentaje(sobre200['parrafos'], total)}"
+        f"referencia con párrafos {porcentaje(sobre200['parrafos'], total)}"
     )
     print(f"  Ejemplo de imagen: {resultado['ejemplo'] or '-'}")
     print()
@@ -639,13 +717,26 @@ def mostrar_resumen_categoria(titulo, resultados):
             for resultado in ok
             for valor in resultado["listas_longitudes"][campo]
         ]
-        for campo in ("bruta", "actual", "todos", "parrafos")
+        for campo in ("bruta", "actual", "simples", "parrafos")
     }
     print(
         "  mediana actual: "
         f"{formato_mediana(statistics.median(longitudes['actual']))}; "
-        "mediana con párrafos: "
+        "mediana solo summary/description: "
+        f"{formato_mediana(statistics.median(longitudes['simples']))}; "
+        "mediana referencia con párrafos: "
         f"{formato_mediana(statistics.median(longitudes['parrafos']))}"
+    )
+
+    cortas = {
+        clave: sum(resultado["cortas"][clave] for resultado in ok)
+        for clave in ("vacias", "bajo80", "bajo160", "bajo200")
+    }
+    print(
+        "  descripciones vacías: "
+        f"{cortas['vacias']}; <80: {cortas['bajo80']}; "
+        f"<{fuentes.UMBRAL_DESCRIPCION_CORTA}: {cortas['bajo160']}; "
+        f"<200: {cortas['bajo200']}"
     )
 
     sobre200 = {
@@ -655,7 +746,7 @@ def mostrar_resumen_categoria(titulo, resultados):
     print(
         "  >200 con limpieza actual: "
         f"{porcentaje(sobre200['actual'], total)}; "
-        "con párrafos: "
+        "referencia con párrafos: "
         f"{porcentaje(sobre200['parrafos'], total)}"
     )
     print()

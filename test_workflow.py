@@ -30,7 +30,7 @@ class TestWorkflow(unittest.TestCase):
 
     def test_limites_definidos_una_sola_vez(self):
         definicion = (
-            'RADAR_LIMITES: "--max-categoria 10 --imagenes 2 --dias 2"'
+            'RADAR_LIMITES: "--max-categoria 10 --dias 2"'
         )
 
         self.assertEqual(self.texto.count(definicion), 1)

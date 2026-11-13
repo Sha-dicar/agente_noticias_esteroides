@@ -78,6 +78,33 @@ class TestSeleccionImagenes(unittest.TestCase):
         self.assertEqual(len(textos), 1)
         self.assertEqual([n["titulo"] for n in textos[0]["noticias"]], ["Noticia 2"])
 
+    def test_por_defecto_envia_mas_de_dos_imagenes_y_el_resto_texto(self):
+        noticias = [
+            crear_noticia(1, imagen=IMAGEN),
+            crear_noticia(2),
+            crear_noticia(3, imagen="https://example.com/tres.jpg"),
+            crear_noticia(4, imagen="https://example.com/cuatro.jpg"),
+        ]
+
+        mensajes = formatear(noticias, max_imagenes=None)
+
+        fotos = [m for m in mensajes if m["tipo"] == "foto"]
+        textos = [m for m in mensajes if m["tipo"] == "texto"]
+
+        self.assertEqual(
+            [m["imagen"] for m in fotos],
+            [
+                IMAGEN,
+                "https://example.com/tres.jpg",
+                "https://example.com/cuatro.jpg",
+            ],
+        )
+        self.assertEqual(len(textos), 1)
+        self.assertEqual(
+            [n["titulo"] for n in textos[0]["noticias"]],
+            ["Noticia 2"],
+        )
+
     def test_limite_de_imagenes_por_categoria(self):
         noticias = [
             crear_noticia(1, imagen=IMAGEN),
