@@ -166,6 +166,12 @@ def _bloque_noticia(
     return "\n".join(lineas)
 
 
+def _encabezado_categoria(categoria):
+    """Devuelve el título de la categoría en negrita, con el texto escapado."""
+    titulo = html.escape(categoria["titulo"], quote=False)
+    return f"<b>{titulo}</b>"
+
+
 def _mensaje_texto(categoria, noticias, texto):
     """Crea un mensaje de texto agrupado con sus noticias asociadas."""
     return {
@@ -182,8 +188,7 @@ def _dividir_texto(categoria, noticias, max_descripcion, hace_cuanto):
     if not noticias:
         return []
 
-    titulo = html.escape(categoria["titulo"], quote=False)
-    encabezado = f"<b>{titulo}</b>"
+    encabezado = _encabezado_categoria(categoria)
 
     bloques = [
         _bloque_noticia(noticia, numero, max_descripcion, hace_cuanto)
@@ -272,11 +277,16 @@ def _mensajes_con_imagen(
     """Construye fotos y, si el caption no cabe, su texto completo aparte."""
     mensajes = []
 
+    # El título de la categoría va en la primera línea de cada foto para que
+    # en Telegram se vea dónde empieza cada categoría. Se cuenta dentro de los
+    # límites, porque forma parte del texto visible.
+    encabezado = _encabezado_categoria(categoria)
+
     for noticia, imagen in seleccionadas:
-        caption_completo = _bloque_noticia(
+        caption_completo = encabezado + "\n" + _bloque_noticia(
             noticia, None, max_descripcion, hace_cuanto
         )
-        caption_corto = _bloque_noticia(
+        caption_corto = encabezado + "\n" + _bloque_noticia(
             noticia,
             None,
             max_descripcion,

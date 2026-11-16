@@ -10,8 +10,6 @@ import time
 import urllib.parse
 from datetime import datetime
 
-import feedparser
-
 import formato_telegram
 import fuentes
 import historial
@@ -35,23 +33,17 @@ def construir_url(tema):
 def obtener_noticias(url, tema):
     """Descarga el feed y devuelve todas las noticias disponibles.
 
-    feedparser no lanza una excepción ante la mayoría de errores de red: los
-    refleja en el atributo `bozo`. Por eso comprobamos tanto ese indicador
-    como la lista de entradas antes de continuar. Los mensajes incluyen el
-    tema para que, al consultar varios, se sepa cuál ha fallado.
+    Reutiliza fuentes.descargar_feed, igual que el radar: así se aplican el
+    timeout, el User-Agent propio y la regla del proyecto de que `bozo` solo
+    invalida el feed si hay un error de red o no hay entradas. Los mensajes
+    incluyen el tema para saber cuál ha fallado al consultar varios.
     """
-    try:
-        feed = feedparser.parse(url)
-    except Exception as error:
-        # Evitamos que un fallo inesperado termine el programa con una traza.
-        print(f"[{tema}] No se pudo descargar el feed de noticias: {error}")
+    feed, motivo = fuentes.descargar_feed(url)
+    if feed is None:
+        print(f"[{tema}] No se pudo descargar el feed de noticias: {motivo}")
         return []
 
-    if getattr(feed, "bozo", False):
-        print(f"[{tema}] No se pudo interpretar el feed de noticias.")
-        return []
-
-    return getattr(feed, "entries", [])
+    return feed.entries
 
 
 def limpiar_descripcion(texto):
@@ -149,6 +141,10 @@ def cargar_config(ruta):
     return datos
 
 
+# Tipos de fuente que acepta la configuración.
+TIPOS_FUENTE = ("actualidad", "analisis", "novedades", "aprender")
+
+
 def validar_fuente(fuente):
     """Devuelve None si la fuente es válida o un texto con el problema."""
     if not isinstance(fuente, dict):
@@ -160,6 +156,20 @@ def validar_fuente(fuente):
             return f'debe tener "{campo}" como texto no vacío'
 
     nombre = fuente["nombre"]
+
+    # Solo se comprueba el prefijo: es una validación sencilla, no una
+    # comprobación completa de la URL.
+    if not fuente["url"].strip().lower().startswith(("http://", "https://")):
+        return (
+            f'en la fuente "{nombre}", "url" debe empezar por http:// '
+            "o https://"
+        )
+
+    if fuente["tipo"] not in TIPOS_FUENTE:
+        return (
+            f'en la fuente "{nombre}", "tipo" debe ser uno de: '
+            + ", ".join(TIPOS_FUENTE)
+        )
 
     # "max" es opcional. bool es subclase de int en Python, así que hay que
     # rechazarlo de forma explícita antes de comprobar el tipo entero.
@@ -295,8 +305,34 @@ COLETILLAS = re.compile(
 )
 
 
+# Estos patrones son deliberadamente específicos y se anclan al inicio o al
+# final del texto. No se usan palabras genéricas que podrían aparecer en
+# noticias legítimas.
+
+# Noahpinion: la descripción empieza con "Photo by Nombre on Unsplash".
+RE_CREDITO_FOTO = re.compile(
+    r"^\s*Photo by [^\n]{1,80}? on Unsplash\b[\s.,;:|\-–—]*"
+)
+
+# Simon Willison: la última línea es "Tags: palabra, palabra…". Cada etiqueta
+# tiene como mucho tres palabras, para no confundirla con una frase normal.
+_ETIQUETA = r"[\w+#/-]+(?: [\w+#/-]+){0,2}"
+RE_TAGS_FINAL = re.compile(
+    r"(?:^|\n)[ \t]*Tags:[ \t]*" + _ETIQUETA + r"(?:,[ \t]*" + _ETIQUETA
+    + r")*[ \t]*(?:…|\.\.\.)?[ \t]*$"
+)
+
+# Gigantes del Basket: líneas de enlace interno que empiezan por "Más: ".
+RE_LINEA_MAS = re.compile(r"(?m)^[ \t]*Más: .*(?:\n|$)")
+
+
 def quitar_boilerplate(texto):
-    """Quita coletillas finales habituales en las descripciones."""
+    """Quita créditos, etiquetas, enlaces internos y coletillas habituales."""
+    texto = RE_CREDITO_FOTO.sub("", texto)
+    texto = RE_LINEA_MAS.sub("", texto)
+    texto = RE_TAGS_FINAL.sub("", texto)
+    # Al quitar líneas sueltas pueden quedar varias líneas en blanco seguidas.
+    texto = re.sub(r"\n{3,}", "\n\n", texto).strip()
     return COLETILLAS.sub("", texto).rstrip()
 
 
@@ -311,6 +347,19 @@ def quitar_titulo_repetido(titulo, descripcion, fuente):
             if titulo_cmp.lower().endswith(sufijo.lower()):
                 titulo_cmp = titulo_cmp[: -len(sufijo)].rstrip()
                 break
+
+    # Simon Willison: "Release: " seguido del título. Solo se quita el prefijo
+    # cuando lo que sigue es exactamente el título de la noticia.
+    prefijo_release = "Release: "
+    descripcion = descripcion.lstrip()
+    if (
+        titulo_cmp
+        and descripcion.startswith(prefijo_release)
+        and descripcion[len(prefijo_release):]
+        .lower()
+        .startswith(titulo_cmp.lower())
+    ):
+        descripcion = descripcion[len(prefijo_release):]
 
     if (
         not titulo_cmp
@@ -345,6 +394,15 @@ def mostrar_descripcion(texto):
     )
 
 
+def _clave_repetida(clave, *conjuntos):
+    """Indica si una clave real está en algún conjunto.
+
+    Una clave None (enlace o título que es solo un marcador) nunca cuenta como
+    repetida, para no tratar como iguales todas las noticias sin enlace.
+    """
+    return clave is not None and any(clave in conjunto for conjunto in conjuntos)
+
+
 def quitar_duplicadas(noticias, enlaces_vistos, titulos_vistos):
     """Quita duplicados por enlace o título, conservando el orden.
 
@@ -360,15 +418,15 @@ def quitar_duplicadas(noticias, enlaces_vistos, titulos_vistos):
         titulo = fuentes.clave_titulo(noticia["titulo"])
 
         if (
-            enlace in enlaces_vistos
-            or enlace in enlaces_locales
-            or titulo in titulos_vistos
-            or titulo in titulos_locales
+            _clave_repetida(enlace, enlaces_vistos, enlaces_locales)
+            or _clave_repetida(titulo, titulos_vistos, titulos_locales)
         ):
             continue
 
-        enlaces_locales.add(enlace)
-        titulos_locales.add(titulo)
+        if enlace is not None:
+            enlaces_locales.add(enlace)
+        if titulo is not None:
+            titulos_locales.add(titulo)
         unicas.append(noticia)
 
     return unicas
@@ -401,16 +459,16 @@ def repartir_por_turnos(listas_fuente, maximo, enlaces_vistos, titulos_vistos):
             titulo = fuentes.clave_titulo(noticia["titulo"])
 
             if (
-                enlace in enlaces_vistos
-                or enlace in enlaces_elegidos
-                or titulo in titulos_vistos
-                or titulo in titulos_elegidos
+                _clave_repetida(enlace, enlaces_vistos, enlaces_elegidos)
+                or _clave_repetida(titulo, titulos_vistos, titulos_elegidos)
             ):
                 duplicadas += 1
                 continue
 
-            enlaces_elegidos.add(enlace)
-            titulos_elegidos.add(titulo)
+            if enlace is not None:
+                enlaces_elegidos.add(enlace)
+            if titulo is not None:
+                titulos_elegidos.add(titulo)
             elegidas.append(noticia)
             if len(elegidas) >= maximo:
                 break
@@ -551,6 +609,12 @@ def motivo_descarte_contenido(noticia):
     return None
 
 
+# Una fuente que descarga bien pero cuya entrada más reciente supera estos
+# días se considera "dormida" (por ejemplo, un feed congelado). Es solo un
+# aviso: no cuenta como error.
+DIAS_FUENTE_DORMIDA = 30
+
+
 def procesar_fuente(
     fuente, categoria, dias, maximo, limpiar, registro, contadores=None
 ):
@@ -558,8 +622,10 @@ def procesar_fuente(
     ya_vistas, duplicadas, motivo).
 
     Si se pasa `contadores`, se acumula en `contadores["contenido"]` el número
-    de noticias descartadas por los filtros de contenido. Así el retorno de la
-    función no cambia y la integración sigue siendo sencilla.
+    de noticias descartadas por los filtros de contenido y, en
+    `contadores["dormidas"]`, la fuente si su entrada más reciente supera
+    DIAS_FUENTE_DORMIDA días. Así el retorno de la función no cambia y la
+    integración sigue siendo sencilla.
     """
     feed, motivo = fuentes.descargar_feed(fuente["url"])
     if feed is None:
@@ -583,6 +649,18 @@ def procesar_fuente(
             noticia["fuente"],
         )
     sin_fecha = sum(1 for noticia in noticias if noticia["fecha"] is None)
+
+    # Se mira la entrada más reciente antes de filtrar por --dias, para saber
+    # si la fuente sigue publicando. Sin ninguna fecha válida no se puede saber.
+    fechas = [
+        noticia["fecha"] for noticia in noticias if noticia["fecha"] is not None
+    ]
+    if contadores is not None and fechas:
+        segundos = time.time() - max(fechas)
+        if segundos > DIAS_FUENTE_DORMIDA * 86400:
+            contadores.setdefault("dormidas", []).append(
+                {"fuente": fuente["nombre"], "dias": int(segundos // 86400)}
+            )
 
     noticias = filtrar_por_antigüedad(noticias, dias)
 
@@ -652,6 +730,7 @@ def construir_radar(categorias, dias, max_fuente, max_categoria, registro):
     titulos_mostrados = set()
     resultado = []
     avisos = []
+    dormidas = []
 
     for categoria_id, categoria in categorias.items():
         listas_fuente = []
@@ -701,6 +780,9 @@ def construir_radar(categorias, dias, max_fuente, max_categoria, registro):
             duplicadas += internas
             listas_fuente.append(noticias)
 
+        for dormida in contadores_contenido.get("dormidas", []):
+            dormidas.append({"categoria": categoria_id, **dormida})
+
         limite_categoria = min(
             categoria.get("max", max_categoria), max_categoria
         )
@@ -740,6 +822,9 @@ def construir_radar(categorias, dias, max_fuente, max_categoria, registro):
             "con_error": total_errores,
         },
         "avisos": avisos,
+        # Fuentes que descargan bien pero no publican hace tiempo. No son
+        # errores: no cuentan en "con_error" ni cambian el código de salida.
+        "dormidas": dormidas,
     }
 
 
@@ -762,6 +847,20 @@ def mostrar_avisos(radar):
         fuente = aviso.get("fuente") or "sin nombre"
         motivo = normalizar_motivo(aviso.get("motivo")) or "sin detalle"
         print(f"- {categoria} / {fuente}: {motivo}")
+
+
+def mostrar_dormidas(radar):
+    """Muestra las fuentes dormidas; no imprime nada si no hay ninguna."""
+    dormidas = radar.get("dormidas") or []
+    if not dormidas:
+        return
+
+    print(f"Fuentes sin publicar hace más de {DIAS_FUENTE_DORMIDA} días:")
+    for dormida in dormidas:
+        categoria = dormida.get("categoria") or "sin categoría"
+        fuente = dormida.get("fuente") or "sin nombre"
+        dias = dormida.get("dias")
+        print(f"- {categoria} / {fuente}: última entrada hace {dias} días.")
 
 
 def mostrar_radar(radar, max_descripcion):
@@ -1049,6 +1148,7 @@ def main():
         )
         if argumentos.telegram or argumentos.telegram_simular:
             mostrar_avisos(radar)
+            mostrar_dormidas(radar)
         if _todas_las_fuentes_fallaron(radar):
             print(
                 "Todas las fuentes fallaron; no se enviará ni se guardará nada."
@@ -1107,6 +1207,7 @@ def main():
                 print()
         else:
             mostrar_radar(radar, argumentos.descripcion)
+            mostrar_dormidas(radar)
     except Exception as error:
         print(f"Error inesperado durante el radar: {error}")
         return 1

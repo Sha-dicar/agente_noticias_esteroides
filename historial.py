@@ -70,9 +70,12 @@ def esta_vista(noticia, registro):
     for entrada in registro["noticias"]:
         if not isinstance(entrada, dict):
             continue
+        # Una clave None (marcador "(sin enlace)" o "(sin título)") no se
+        # compara: dos noticias sin enlace no son la misma.
         if (
-            entrada.get("clave_enlace") == enlace
-            or entrada.get("clave_titulo") == titulo
+            enlace is not None and entrada.get("clave_enlace") == enlace
+        ) or (
+            titulo is not None and entrada.get("clave_titulo") == titulo
         ):
             return True
 

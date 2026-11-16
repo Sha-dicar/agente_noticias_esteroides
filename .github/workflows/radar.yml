@@ -41,24 +41,30 @@ jobs:
     env:
       TZ: Europe/Madrid
       # Se usa sin comillas en los comandos para que bash lo separe en argumentos.
-      RADAR_LIMITES: "--max-categoria 10 --dias 2"
+      RADAR_LIMITES: "--max-categoria 10 --dias 2 --imagenes 2"
 
     steps:
       - name: Determinar modo
         id: modo
         shell: bash
+        # Los valores externos llegan como variables de entorno y no se
+        # insertan directamente en el script.
+        env:
+          INPUT_MODO: ${{ inputs.modo }}
+          INPUT_HISTORIAL: ${{ inputs.historial }}
+          VAR_PRODUCCION_ACTIVA: ${{ vars.RADAR_PRODUCCION_ACTIVA }}
         run: |
           if [ "${{ github.event_name }}" = "schedule" ]; then
             historial=no
-            if [ "${{ vars.RADAR_PRODUCCION_ACTIVA }}" = "true" ]; then
+            if [ "$VAR_PRODUCCION_ACTIVA" = "true" ]; then
               modo=produccion
               historial=si
             else
               modo=desactivado
             fi
           else
-            modo="${{ inputs.modo }}"
-            historial="${{ inputs.historial }}"
+            modo="$INPUT_MODO"
+            historial="$INPUT_HISTORIAL"
           fi
           echo "modo=$modo" >> "$GITHUB_OUTPUT"
           echo "historial=$historial" >> "$GITHUB_OUTPUT"

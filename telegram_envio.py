@@ -19,8 +19,36 @@ LIMITE_CAPTION = telegram_texto.LIMITE_CAPTION
 CLAVES = ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID")
 
 
+# Si Telegram responde 429 (demasiadas peticiones), se espera el tiempo que
+# indica y se reintenta una sola vez. Si pide más del tope, no se reintenta:
+# esperar menos de lo pedido provocaría otro 429.
+TOPE_ESPERA_429 = 30
+ESPERA_429_POR_DEFECTO = 5
+
+
 class ErrorTelegram(Exception):
     """Error controlado de Telegram con un mensaje seguro (sin secretos)."""
+
+
+class ErrorLimiteTelegram(ErrorTelegram):
+    """Error 429 de Telegram, con los segundos que hay que esperar."""
+
+    def __init__(self, mensaje, espera):
+        super().__init__(mensaje)
+        self.espera = espera
+
+
+def _espera_solicitada(datos):
+    """Lee parameters.retry_after; si no es válido, usa la espera por defecto."""
+    parametros = datos.get("parameters") if isinstance(datos, dict) else None
+    valor = (
+        parametros.get("retry_after") if isinstance(parametros, dict) else None
+    )
+    if isinstance(valor, bool) or not isinstance(valor, (int, float)):
+        return ESPERA_429_POR_DEFECTO
+    if valor < 0:
+        return ESPERA_429_POR_DEFECTO
+    return valor
 
 
 def _texto_seguro(texto, token):
@@ -40,25 +68,33 @@ def _descripcion_api(datos, token):
     )
 
 
-def _error_http(error, token):
-    """Extrae código y descripción de un error HTTP sin usar la URL."""
-    descripcion = None
+def _datos_http(error):
+    """Lee el cuerpo JSON de un error HTTP; devuelve None si no es un dict."""
     try:
         cuerpo = error.read()
     except Exception:
         cuerpo = b""
 
-    if cuerpo:
-        try:
-            datos = json.loads(cuerpo.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError):
-            datos = None
-        if isinstance(datos, dict) and datos.get("description"):
-            descripcion = datos["description"]
+    if not cuerpo:
+        return None
+    try:
+        datos = json.loads(cuerpo.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    return datos if isinstance(datos, dict) else None
 
+
+def _mensaje_http(codigo, datos, token):
+    """Redacta el error HTTP con código y descripción, sin usar la URL."""
+    descripcion = datos.get("description") if datos else None
     if descripcion:
-        return f"HTTP {error.code}: {_texto_seguro(str(descripcion), token)}"
-    return f"HTTP {error.code}: no se pudo leer la descripción de Telegram."
+        return f"HTTP {codigo}: {_texto_seguro(str(descripcion), token)}"
+    return f"HTTP {codigo}: no se pudo leer la descripción de Telegram."
+
+
+def _error_http(error, token):
+    """Extrae código y descripción de un error HTTP sin usar la URL."""
+    return _mensaje_http(error.code, _datos_http(error), token)
 
 
 def _credenciales_desde_entorno():
@@ -138,15 +174,38 @@ def _credenciales_validas(credenciales):
 
 
 def _peticion(metodo, datos, credenciales, timeout=15):
-    """Envía una petición JSON a la Bot API y devuelve el resultado."""
+    """Envía una petición JSON a la Bot API y devuelve el resultado.
+
+    Si Telegram responde 429, espera el tiempo indicado (hasta un tope) y
+    reintenta una sola vez.
+    """
     token, chat_id = _credenciales_validas(credenciales)
 
     datos = dict(datos)
     datos["chat_id"] = chat_id
     url = f"https://api.telegram.org/bot{token}/{metodo}"
+    contenido = json.dumps(datos).encode("utf-8")
+
+    try:
+        return _enviar_una_vez(url, contenido, token, timeout)
+    except ErrorLimiteTelegram as limite:
+        if limite.espera > TOPE_ESPERA_429:
+            raise ErrorTelegram(
+                "Error de Telegram 429: demasiadas peticiones. Telegram pide "
+                f"esperar {limite.espera:g} s, más del máximo de "
+                f"{TOPE_ESPERA_429} s."
+            ) from None
+        time.sleep(limite.espera)
+
+    # Segundo y último intento: cualquier error se informa tal cual.
+    return _enviar_una_vez(url, contenido, token, timeout)
+
+
+def _enviar_una_vez(url, contenido, token, timeout):
+    """Hace un intento de envío; lanza ErrorLimiteTelegram si hay un 429."""
     peticion = urllib.request.Request(
         url,
-        data=json.dumps(datos).encode("utf-8"),
+        data=contenido,
         headers={"Content-Type": "application/json"},
         method="POST",
     )
@@ -155,7 +214,13 @@ def _peticion(metodo, datos, credenciales, timeout=15):
         with urllib.request.urlopen(peticion, timeout=timeout) as respuesta:
             cuerpo = respuesta.read()
     except urllib.error.HTTPError as error:
-        raise ErrorTelegram(_error_http(error, token)) from None
+        datos_error = _datos_http(error)
+        mensaje = _mensaje_http(error.code, datos_error, token)
+        if error.code == 429:
+            raise ErrorLimiteTelegram(
+                mensaje, _espera_solicitada(datos_error)
+            ) from None
+        raise ErrorTelegram(mensaje) from None
     except urllib.error.URLError as error:
         if isinstance(error.reason, TimeoutError):
             raise ErrorTelegram(
@@ -182,7 +247,12 @@ def _peticion(metodo, datos, credenciales, timeout=15):
         raise ErrorTelegram("Telegram devolvió una respuesta no válida.")
 
     if not respuesta_json.get("ok"):
-        raise ErrorTelegram(_descripcion_api(respuesta_json, token))
+        mensaje = _descripcion_api(respuesta_json, token)
+        if respuesta_json.get("error_code") == 429:
+            raise ErrorLimiteTelegram(
+                mensaje, _espera_solicitada(respuesta_json)
+            )
+        raise ErrorTelegram(mensaje)
 
     return respuesta_json.get("result")
 

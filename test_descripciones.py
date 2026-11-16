@@ -58,6 +58,39 @@ class TestLimpiezaHTML(unittest.TestCase):
             "&lt;b&gt;",
         )
 
+    def test_decodifica_nbsp_escapado_dos_veces(self):
+        self.assertEqual(
+            LIMPIAR("El joven talento&amp;nbsp;llegó al Real Madrid"),
+            "El joven talento llegó al Real Madrid",
+        )
+
+    def test_decodifica_otras_entidades_dobles(self):
+        self.assertEqual(
+            LIMPIAR("<p>&amp;quot;Hola&amp;quot; &amp;aacute; &amp;#233;</p>"),
+            '"Hola" á é',
+        )
+
+    def test_decodifica_entidades_numericas_hexadecimales_dobles(self):
+        self.assertEqual(LIMPIAR("a&amp;#xE9;b"), "aéb")
+
+    def test_segunda_pasada_conserva_lt_gt_y_amp(self):
+        self.assertEqual(
+            LIMPIAR("&amp;lt;b&amp;gt; &amp;amp; fin"),
+            "&lt;b&gt; &amp; fin",
+        )
+
+    def test_triple_escape_solo_decodifica_una_pasada_extra(self):
+        self.assertEqual(LIMPIAR("a&amp;amp;nbsp;b"), "a&amp;nbsp;b")
+
+    def test_ampersand_suelto_no_se_altera(self):
+        self.assertEqual(LIMPIAR("AT&T y Tom & Jerry"), "AT&T y Tom & Jerry")
+
+    def test_nbsp_doble_conserva_parrafos(self):
+        self.assertEqual(
+            LIMPIAR("<p>Uno&amp;nbsp;dos</p><p>Tres</p>"),
+            "Uno dos\n\nTres",
+        )
+
     def test_conserva_etiqueta_escapada_como_texto(self):
         self.assertEqual(
             LIMPIAR("<p>Texto &lt;b&gt;literal&lt;/b&gt;</p>"),
@@ -365,6 +398,121 @@ class TestIntegracionNoticias(unittest.TestCase):
                 "Fuente",
             ),
             "Texto útil.",
+        )
+
+    def test_quita_credito_de_foto_de_unsplash(self):
+        self.assertEqual(
+            noticias.limpiar_descripcion_noticia(
+                "Titulo",
+                "Photo by Ana Pérez on Unsplash\n\nTexto útil.",
+                "Noahpinion",
+            ),
+            "Texto útil.",
+        )
+
+    def test_credito_de_foto_inline(self):
+        self.assertEqual(
+            noticias.limpiar_descripcion_noticia(
+                "Titulo",
+                "Photo by J. Smith on Unsplash. El texto sigue aquí.",
+                "Noahpinion",
+            ),
+            "El texto sigue aquí.",
+        )
+
+    def test_photo_by_sin_unsplash_no_se_toca(self):
+        texto = "Photo by Ana Pérez en la portada del libro."
+        self.assertEqual(
+            noticias.limpiar_descripcion_noticia("Titulo", texto, "Fuente"),
+            texto,
+        )
+
+    def test_quita_tags_finales(self):
+        self.assertEqual(
+            noticias.limpiar_descripcion_noticia(
+                "Titulo",
+                "Texto útil.\n\nTags: python, generative-ai, llm…",
+                "Simon Willison",
+            ),
+            "Texto útil.",
+        )
+
+    def test_quita_tags_con_tres_puntos(self):
+        self.assertEqual(
+            noticias.limpiar_descripcion_noticia(
+                "Titulo", "Texto útil.\nTags: ai, open source...", "Fuente"
+            ),
+            "Texto útil.",
+        )
+
+    def test_tags_en_frase_normal_no_se_toca(self):
+        texto = "Se explican los Tags: qué son y para qué sirven en HTML."
+        self.assertEqual(
+            noticias.limpiar_descripcion_noticia("Titulo", texto, "Fuente"),
+            texto,
+        )
+
+    def test_tags_en_medio_no_se_toca(self):
+        texto = "Primero.\n\nTags: python, llm\n\nDespués."
+        self.assertEqual(
+            noticias.limpiar_descripcion_noticia("Titulo", texto, "Fuente"),
+            texto,
+        )
+
+    def test_release_seguido_del_titulo_se_quita(self):
+        self.assertEqual(
+            noticias.limpiar_descripcion_noticia(
+                "datasette 1.0",
+                "Release: datasette 1.0\n\nNueva versión estable.",
+                "Simon Willison",
+            ),
+            "Nueva versión estable.",
+        )
+
+    def test_release_sin_titulo_detras_no_se_toca(self):
+        texto = "Release: notas de otra cosa distinta."
+        self.assertEqual(
+            noticias.limpiar_descripcion_noticia(
+                "datasette 1.0", texto, "Simon Willison"
+            ),
+            texto,
+        )
+
+    def test_quita_lineas_mas_de_gigantes(self):
+        self.assertEqual(
+            noticias.limpiar_descripcion_noticia(
+                "Titulo",
+                "Primer párrafo.\n\nMás: Otro partido de la jornada\n\n"
+                "Segundo párrafo.",
+                "Gigantes del Basket",
+            ),
+            "Primer párrafo.\n\nSegundo párrafo.",
+        )
+
+    def test_linea_mas_sin_dos_puntos_no_se_toca(self):
+        texto = "Más de mil aficionados llenaron el pabellón."
+        self.assertEqual(
+            noticias.limpiar_descripcion_noticia("Titulo", texto, "Fuente"),
+            texto,
+        )
+
+    def test_simon_willison_caso_combinado(self):
+        self.assertEqual(
+            noticias.limpiar_descripcion_noticia(
+                "llm 0.5",
+                "Release: llm 0.5\n\nAñade plugins nuevos.\n\n"
+                "Tags: llm, python, ai…",
+                "Simon Willison",
+            ),
+            "Añade plugins nuevos.",
+        )
+
+    def test_descripcion_que_queda_vacia(self):
+        self.assertEqual(
+            noticias.limpiar_descripcion_noticia(
+                "Titulo", "Photo by Ana on Unsplash", "Noahpinion"
+            ),
+            "",
         )
 
     def test_normalizar_entrada_conserva_parrafos(self):

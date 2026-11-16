@@ -932,5 +932,63 @@ class TestAvisosFuentes(unittest.TestCase):
         self.assertEqual(contexto["codigo"], 1)
 
 
+class TestFuentesDormidasEnMain(unittest.TestCase):
+    def radar_con_dormida(self):
+        radar = crear_radar([crear_noticia("Primera")])
+        radar["dormidas"] = [
+            {"categoria": "futbol", "fuente": "Feed congelado", "dias": 580}
+        ]
+        return radar
+
+    def test_modo_terminal_muestra_la_fuente_dormida(self):
+        contexto = ejecutar_main(
+            [], self.radar_con_dormida(), [], [], devolver_contexto=True
+        )
+
+        self.assertIn("Feed congelado", contexto["salida"])
+        self.assertIn("580 días", contexto["salida"])
+        self.assertEqual(contexto["codigo"], 0)
+
+    def test_simulacion_muestra_la_fuente_dormida_y_sigue_siendo_segura(self):
+        contexto = ejecutar_main(
+            ["--telegram-simular"],
+            self.radar_con_dormida(),
+            [],
+            [],
+            devolver_contexto=True,
+        )
+
+        self.assertIn("Feed congelado", contexto["salida"])
+        self.assertIn("580 días", contexto["salida"])
+        contexto["enviar_mensajes"].assert_not_called()
+        contexto["registrar"].assert_not_called()
+        contexto["guardar"].assert_not_called()
+        self.assertEqual(contexto["codigo"], 0)
+
+    def test_no_se_presenta_como_error(self):
+        contexto = ejecutar_main(
+            ["--telegram-simular"],
+            self.radar_con_dormida(),
+            [],
+            [],
+            devolver_contexto=True,
+        )
+
+        self.assertNotIn("Fuentes con error", contexto["salida"])
+        self.assertNotIn("falló", contexto["salida"])
+
+    def test_sin_dormidas_no_aparece_el_bloque(self):
+        contexto = ejecutar_main(
+            ["--telegram-simular"],
+            crear_radar([crear_noticia("Primera")]),
+            [],
+            [],
+            devolver_contexto=True,
+        )
+
+        self.assertNotIn("sin publicar", contexto["salida"])
+        self.assertEqual(contexto["codigo"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

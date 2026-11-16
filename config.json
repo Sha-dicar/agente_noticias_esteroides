@@ -31,7 +31,7 @@
         {"nombre": "Hugging Face", "url": "https://huggingface.co/blog/feed.xml", "idioma": "en", "tipo": "novedades"},
         {"nombre": "DeepMind", "url": "https://deepmind.google/blog/rss.xml", "idioma": "en", "tipo": "novedades"},
         {"nombre": "Ars Technica IA", "url": "https://arstechnica.com/ai/feed/", "idioma": "en", "tipo": "actualidad"},
-        {"nombre": "Simon Willison", "url": "https://simonwillison.net/atom/everything/", "idioma": "en", "tipo": "analisis"},
+        {"nombre": "Simon Willison", "url": "https://simonwillison.net/atom/everything/", "idioma": "en", "tipo": "analisis", "max": 1},
         {"nombre": "OpenCode releases", "url": "https://github.com/anomalyco/opencode/releases.atom", "idioma": "en", "tipo": "novedades", "max": 1},
         {"nombre": "MoureDev by Brais Moure (YouTube)", "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCxPD7bsocoAMq8Dj18kmGyQ", "idioma": "es", "tipo": "aprender", "excluir": ["/shorts/"]},
         {"nombre": "midudev (YouTube)", "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UC8LeXCWOalN8SxlrPcG-PaQ", "idioma": "es", "tipo": "aprender", "excluir": ["/shorts/"]},
@@ -44,9 +44,8 @@
       "temas": ["economía España", "Ibex 35"],
       "fuentes": [
         {"nombre": "Noahpinion", "url": "https://www.noahpinion.blog/feed", "idioma": "en", "tipo": "analisis"},
-        {"nombre": "Xataka", "url": "https://www.xataka.com/feedburner.xml", "idioma": "es", "tipo": "actualidad"},
+        {"nombre": "Xataka", "url": "https://www.xataka.com/feedburner.xml", "idioma": "es", "tipo": "actualidad", "excluir": ["/magnet/"]},
         {"nombre": "BBC Mundo", "url": "https://feeds.bbci.co.uk/mundo/rss.xml", "idioma": "es", "tipo": "actualidad"},
-        {"nombre": "BBC News World", "url": "https://feeds.bbci.co.uk/news/world/rss.xml", "idioma": "en", "tipo": "actualidad"},
         {"nombre": "BBC Business", "url": "https://feeds.bbci.co.uk/news/business/rss.xml", "idioma": "en", "tipo": "actualidad"},
         {"nombre": "The Verge", "url": "https://www.theverge.com/rss/index.xml", "idioma": "en", "tipo": "actualidad"},
         {"nombre": "Ars Technica", "url": "https://feeds.arstechnica.com/arstechnica/index", "idioma": "en", "tipo": "actualidad"},
@@ -60,11 +59,11 @@
       "titulo": "Fútbol",
       "temas": ["Real Madrid", "LaLiga", "Premier League"],
       "fuentes": [
-        {"nombre": "Marca futbol", "url": "https://e00-marca.uecdn.es/rss/futbol.xml", "idioma": "es", "tipo": "actualidad"},
+        {"nombre": "AS futbol", "url": "https://feeds.as.com/mrss-s/pages/as/site/as.com/section/futbol/portada/", "idioma": "es", "tipo": "actualidad"},
         {"nombre": "Marca Real Madrid", "url": "https://e00-marca.uecdn.es/rss/futbol/real-madrid.xml", "idioma": "es", "tipo": "actualidad"},
-        {"nombre": "BBC Sport futbol", "url": "https://feeds.bbci.co.uk/sport/football/rss.xml", "idioma": "en", "tipo": "actualidad", "excluir": ["/iplayer/"]},
+        {"nombre": "BBC Sport futbol", "url": "https://feeds.bbci.co.uk/sport/football/rss.xml", "idioma": "en", "tipo": "actualidad", "excluir": ["/iplayer/"], "max": 1},
         {"nombre": "BBC Sport Premier League", "url": "https://feeds.bbci.co.uk/sport/football/premier-league/rss.xml", "idioma": "en", "tipo": "actualidad", "excluir": ["/iplayer/"]},
-        {"nombre": "Sky Sports futbol", "url": "https://www.skysports.com/rss/11095", "idioma": "en", "tipo": "actualidad", "excluir": ["/live/", "/live-blog/"]}
+        {"nombre": "Sky Sports futbol", "url": "https://www.skysports.com/rss/11095", "idioma": "en", "tipo": "actualidad", "excluir": ["/live/", "/live-blog/", "/watch/video/"]}
       ]
     },
     "baloncesto": {
@@ -72,7 +71,7 @@
       "temas": ["Real Madrid baloncesto", "Euroliga", "Liga Endesa", "NBA"],
       "max": 2,
       "fuentes": [
-        {"nombre": "NBAmaniacs", "url": "https://www.nbamaniacs.com/feed/", "idioma": "es", "tipo": "actualidad"},
+        {"nombre": "NBAmaniacs", "url": "https://www.nbamaniacs.com/feed/", "idioma": "es", "tipo": "actualidad", "excluir": ["/previas/"]},
         {"nombre": "Gigantes del Basket", "url": "https://www.gigantes.com/feed/", "idioma": "es", "tipo": "actualidad", "max": 2}
       ]
     }

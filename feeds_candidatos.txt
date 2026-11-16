@@ -40,3 +40,7 @@ datos|Lucas Mengual - Hablando de Data|https://hablandodedata.substack.com/feed
 datos|Israel Álvarez - Lo que Cuentan los Datos|https://ezapiens.substack.com/feed
 datos|Víctor Guzmán - Dataverso|https://dataversodata.substack.com/feed
 datos|Álvaro Badillo - Xerppa|https://alvarobadilloxerppa.substack.com/feed
+futbol|AS futbol|https://feeds.as.com/mrss-s/pages/as/site/as.com/section/futbol/portada/
+futbol|Marca LaLiga|https://e00-marca.uecdn.es/rss/futbol/primera-division.xml
+futbol|LaLigaNews.net|https://laliganews.net/feed
+futbol|Panenka|https://panenka.org/feed

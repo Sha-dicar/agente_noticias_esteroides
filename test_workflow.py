@@ -11,6 +11,8 @@ RUTA = (
     / "radar.yml"
 )
 
+CONDICION_ACTIVA = 'if [ "$VAR_PRODUCCION_ACTIVA" = "true" ]; then'
+
 
 class TestWorkflow(unittest.TestCase):
     @classmethod
@@ -30,7 +32,7 @@ class TestWorkflow(unittest.TestCase):
 
     def test_limites_definidos_una_sola_vez(self):
         definicion = (
-            'RADAR_LIMITES: "--max-categoria 10 --dias 2"'
+            'RADAR_LIMITES: "--max-categoria 10 --dias 2 --imagenes 2"'
         )
 
         self.assertEqual(self.texto.count(definicion), 1)
@@ -54,9 +56,7 @@ class TestWorkflow(unittest.TestCase):
 
     def _ramas_schedule(self):
         tramo = self._tramo_schedule()
-        inicio_var = tramo.index(
-            'if [ "${{ vars.RADAR_PRODUCCION_ACTIVA }}" = "true" ]; then'
-        )
+        inicio_var = tramo.index(CONDICION_ACTIVA)
         fin_activa = tramo.index("\n            else\n", inicio_var)
         return tramo[inicio_var:fin_activa], tramo[fin_activa:]
 
@@ -64,15 +64,13 @@ class TestWorkflow(unittest.TestCase):
         modo = self._bloque("Determinar modo")
         tramo = self._tramo_schedule()
         rama_activa, rama_inactiva = self._ramas_schedule()
-        inicio_condicion = tramo.index(
-            'if [ "${{ vars.RADAR_PRODUCCION_ACTIVA }}" = "true" ]; then'
-        )
+        inicio_condicion = tramo.index(CONDICION_ACTIVA)
 
         self.assertLess(tramo.index("historial=no"), inicio_condicion)
         self.assertIn("historial=si", rama_activa)
         self.assertNotIn("historial=si", rama_inactiva)
-        self.assertIn('modo="${{ inputs.modo }}"', modo)
-        self.assertIn('historial="${{ inputs.historial }}"', modo)
+        self.assertIn('modo="$INPUT_MODO"', modo)
+        self.assertIn('historial="$INPUT_HISTORIAL"', modo)
         self.assertIn(
             'echo "historial=$historial" >> "$GITHUB_OUTPUT"',
             modo,
@@ -92,9 +90,7 @@ class TestWorkflow(unittest.TestCase):
     def test_schedule_sin_produccion_activa_queda_desactivado(self):
         tramo = self._tramo_schedule()
         _, rama_inactiva = self._ramas_schedule()
-        inicio_condicion = tramo.index(
-            'if [ "${{ vars.RADAR_PRODUCCION_ACTIVA }}" = "true" ]; then'
-        )
+        inicio_condicion = tramo.index(CONDICION_ACTIVA)
 
         self.assertLess(tramo.index("historial=no"), inicio_condicion)
         self.assertIn("modo=desactivado", rama_inactiva)
@@ -243,6 +239,46 @@ class TestWorkflow(unittest.TestCase):
         self.assertIn("TELEGRAM_BOT_TOKEN", self.texto)
         self.assertIn("TELEGRAM_CHAT_ID", self.texto)
         self.assertIn("vars.RADAR_PRODUCCION_ACTIVA", self.texto)
+
+    def _scripts(self):
+        """Devuelve el texto de cada `run:` del workflow, paso a paso."""
+        scripts = []
+        for trozo in self.texto.split("\n      - name: ")[1:]:
+            if "        run:" in trozo:
+                scripts.append(trozo[trozo.index("        run:"):])
+        return scripts
+
+    def test_ningun_script_inserta_inputs_ni_vars_directamente(self):
+        scripts = self._scripts()
+
+        self.assertGreater(len(scripts), 0)
+        for script in scripts:
+            self.assertNotIn("${{ inputs.", script)
+            self.assertNotIn("${{ vars.", script)
+
+    def test_determinar_modo_recibe_los_valores_por_env(self):
+        modo = self._bloque("Determinar modo")
+        env = modo[modo.index("        env:"):modo.index("        run:")]
+
+        self.assertIn("INPUT_MODO: ${{ inputs.modo }}", env)
+        self.assertIn("INPUT_HISTORIAL: ${{ inputs.historial }}", env)
+        self.assertIn(
+            "VAR_PRODUCCION_ACTIVA: ${{ vars.RADAR_PRODUCCION_ACTIVA }}",
+            env,
+        )
+
+    def test_variables_de_entorno_se_usan_entre_comillas(self):
+        script = self._bloque("Determinar modo")
+        script = script[script.index("        run:"):]
+
+        for variable in (
+            "INPUT_MODO",
+            "INPUT_HISTORIAL",
+            "VAR_PRODUCCION_ACTIVA",
+        ):
+            self.assertIn(f'"${variable}"', script)
+            self.assertNotIn(f" ${variable} ", script)
+            self.assertNotIn(f"={variable}", script)
 
     def test_rama_de_historial_sin_cambios(self):
         self.assertIn("ref: historial", self.texto)

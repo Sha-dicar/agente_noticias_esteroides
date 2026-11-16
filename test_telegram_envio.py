@@ -818,5 +818,208 @@ class TestNoticiasEntregadas(unittest.TestCase):
         )
 
 
+def error_429_http(espera=3, parametros=True):
+    """Crea un HTTPError 429 como el que devuelve la Bot API."""
+    cuerpo = {
+        "ok": False,
+        "error_code": 429,
+        "description": "Too Many Requests: retry after 3",
+    }
+    if parametros:
+        cuerpo["parameters"] = {"retry_after": espera}
+    return urllib.error.HTTPError(
+        f"https://api.telegram.org/bot{TOKEN}/sendMessage",
+        429,
+        "Too Many Requests",
+        None,
+        io.BytesIO(json.dumps(cuerpo).encode("utf-8")),
+    )
+
+
+def respuesta_429(espera=3):
+    """Respuesta con ok false y error_code 429, sin HTTPError."""
+    return RespuestaFalsa(
+        {
+            "ok": False,
+            "error_code": 429,
+            "description": "Too Many Requests: retry after 3",
+            "parameters": {"retry_after": espera},
+        }
+    )
+
+
+OK = {"ok": True, "result": {"message_id": 7}}
+
+
+class TestLimite429(unittest.TestCase):
+    def setUp(self):
+        parche = mock.patch(
+            "socket.create_connection",
+            side_effect=AssertionError("Se intentó abrir una conexión real."),
+        )
+        parche.start()
+        self.addCleanup(parche.stop)
+
+        parche_sleep = mock.patch("telegram_envio.time.sleep")
+        self.dormir = parche_sleep.start()
+        self.addCleanup(parche_sleep.stop)
+
+    def enviar(self, efectos):
+        with mock.patch("telegram_envio.urllib.request.urlopen") as abrir:
+            abrir.side_effect = efectos
+            try:
+                resultado = telegram_envio.enviar_mensaje(
+                    "Hola", CREDENCIALES
+                )
+                error = None
+            except telegram_envio.ErrorTelegram as excepcion:
+                resultado = None
+                error = excepcion
+        return resultado, error, abrir
+
+    def test_429_http_espera_y_reintenta(self):
+        resultado, error, abrir = self.enviar(
+            [error_429_http(3), RespuestaFalsa(OK)]
+        )
+
+        self.assertIsNone(error)
+        self.assertEqual(resultado, {"message_id": 7})
+        self.assertEqual(abrir.call_count, 2)
+        self.dormir.assert_called_once_with(3)
+
+    def test_429_como_respuesta_ok_false_reintenta(self):
+        resultado, error, abrir = self.enviar(
+            [respuesta_429(2), RespuestaFalsa(OK)]
+        )
+
+        self.assertIsNone(error)
+        self.assertEqual(abrir.call_count, 2)
+        self.dormir.assert_called_once_with(2)
+
+    def test_el_reintento_repite_la_misma_peticion(self):
+        _, _, abrir = self.enviar([error_429_http(1), RespuestaFalsa(OK)])
+
+        primera = abrir.call_args_list[0].args[0]
+        segunda = abrir.call_args_list[1].args[0]
+        self.assertEqual(primera.data, segunda.data)
+        self.assertEqual(primera.full_url, segunda.full_url)
+
+    def test_espera_mayor_que_el_tope_no_reintenta(self):
+        _, error, abrir = self.enviar([error_429_http(120)])
+
+        self.assertIsNotNone(error)
+        self.assertEqual(abrir.call_count, 1)
+        self.dormir.assert_not_called()
+        self.assertIn("429", str(error))
+        self.assertIn("120", str(error))
+        self.assertIn("30", str(error))
+
+    def test_espera_igual_al_tope_si_reintenta(self):
+        resultado, error, abrir = self.enviar(
+            [error_429_http(telegram_envio.TOPE_ESPERA_429), RespuestaFalsa(OK)]
+        )
+
+        self.assertIsNone(error)
+        self.dormir.assert_called_once_with(telegram_envio.TOPE_ESPERA_429)
+
+    def test_retry_after_invalido_usa_la_espera_por_defecto(self):
+        for valor in (None, "tres", -4, True):
+            with self.subTest(valor=valor):
+                self.dormir.reset_mock()
+                _, error, _ = self.enviar(
+                    [error_429_http(valor), RespuestaFalsa(OK)]
+                )
+
+                self.assertIsNone(error)
+                self.dormir.assert_called_once_with(
+                    telegram_envio.ESPERA_429_POR_DEFECTO
+                )
+
+    def test_sin_parameters_usa_la_espera_por_defecto(self):
+        _, error, _ = self.enviar(
+            [error_429_http(parametros=False), RespuestaFalsa(OK)]
+        )
+
+        self.assertIsNone(error)
+        self.dormir.assert_called_once_with(
+            telegram_envio.ESPERA_429_POR_DEFECTO
+        )
+
+    def test_dos_429_seguidos_solo_reintentan_una_vez(self):
+        _, error, abrir = self.enviar(
+            [error_429_http(1), error_429_http(1), RespuestaFalsa(OK)]
+        )
+
+        self.assertIsNotNone(error)
+        self.assertEqual(abrir.call_count, 2)
+        self.dormir.assert_called_once_with(1)
+        self.assertIn("429", str(error))
+
+    def test_429_seguido_de_otro_error_informa_el_segundo(self):
+        error_400 = urllib.error.HTTPError(
+            f"https://api.telegram.org/bot{TOKEN}/sendMessage",
+            400,
+            "Bad Request",
+            None,
+            io.BytesIO(
+                json.dumps(
+                    {
+                        "ok": False,
+                        "error_code": 400,
+                        "description": "Bad Request: chat not found",
+                    }
+                ).encode("utf-8")
+            ),
+        )
+
+        _, error, abrir = self.enviar([error_429_http(1), error_400])
+
+        self.assertEqual(abrir.call_count, 2)
+        self.assertIn("chat not found", str(error))
+
+    def test_otros_errores_no_se_reintentan(self):
+        _, error, abrir = self.enviar([TimeoutError()])
+
+        self.assertIsNotNone(error)
+        self.assertEqual(abrir.call_count, 1)
+        self.dormir.assert_not_called()
+
+    def test_foto_con_429_reintenta(self):
+        with mock.patch("telegram_envio.urllib.request.urlopen") as abrir:
+            abrir.side_effect = [error_429_http(2), RespuestaFalsa(OK)]
+            resultado = telegram_envio.enviar_foto(
+                "https://example.com/foto.jpg", "Pie", CREDENCIALES
+            )
+
+        self.assertEqual(resultado, {"message_id": 7})
+        self.assertEqual(abrir.call_count, 2)
+        self.dormir.assert_called_once_with(2)
+
+    def test_enviar_mensajes_recupera_un_429(self):
+        mensajes = [{"tipo": "texto", "texto": "Hola", "obligatoria": True}]
+        with mock.patch("telegram_envio.urllib.request.urlopen") as abrir:
+            abrir.side_effect = [error_429_http(1), RespuestaFalsa(OK)]
+            resultados = telegram_envio.enviar_mensajes(
+                mensajes, CREDENCIALES, pausa=0
+            )
+
+        self.assertEqual(len(resultados), 1)
+        self.assertTrue(resultados[0]["ok"])
+
+    def test_los_errores_no_exponen_token_ni_url(self):
+        casos = (
+            [error_429_http(120)],
+            [error_429_http(1), error_429_http(1)],
+            [respuesta_429(1), respuesta_429(1)],
+        )
+        for efectos in casos:
+            with self.subTest(efectos=len(efectos)):
+                _, error, _ = self.enviar(efectos)
+
+                texto = str(error)
+                self.assertNotIn(TOKEN, texto)
+                self.assertNotIn("api.telegram.org", texto)
+
+
 if __name__ == "__main__":
     unittest.main()

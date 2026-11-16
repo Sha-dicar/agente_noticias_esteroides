@@ -1,8 +1,12 @@
 """Pruebas de la configuración real de fuentes."""
 
+import io
 import json
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
+
+import noticias
 
 
 RUTA = Path(__file__).with_name("config.json")
@@ -29,7 +33,7 @@ class TestConfig(unittest.TestCase):
     def test_total_y_urls_unicas(self):
         urls = [fuente["url"] for _, fuente in self.fuentes]
 
-        self.assertEqual(len(urls), 45)
+        self.assertEqual(len(urls), 44)
         self.assertEqual(len(urls), len(set(urls)))
 
     def test_cinco_dias_economia(self):
@@ -75,6 +79,7 @@ class TestConfig(unittest.TestCase):
             "url": "https://www.nbamaniacs.com/feed/",
             "idioma": "es",
             "tipo": "actualidad",
+            "excluir": ["/previas/"],
         }
 
         self.assertEqual(categoria["max"], 2)
@@ -92,10 +97,12 @@ class TestConfig(unittest.TestCase):
             "https://www.skysports.com/rss/11095": [
                 "/live/",
                 "/live-blog/",
+                "/watch/video/",
             ],
             "https://feeds.bbci.co.uk/sport/football/rss.xml": [
                 "/iplayer/"
             ],
+            "https://www.xataka.com/feedburner.xml": ["/magnet/"],
             (
                 "https://feeds.bbci.co.uk/sport/football/"
                 "premier-league/rss.xml"
@@ -122,6 +129,19 @@ class TestConfig(unittest.TestCase):
         ]
 
         self.assertEqual(fuente["max"], 1)
+
+    def test_fuentes_con_max_uno(self):
+        # BBC Sport futbol y Simon Willison se limitan a una noticia.
+        for url in (
+            "https://feeds.bbci.co.uk/sport/football/rss.xml",
+            "https://simonwillison.net/atom/everything/",
+        ):
+            self.assertEqual(self.por_url[url]["max"], 1)
+
+    def test_bbc_news_world_eliminada(self):
+        self.assertNotIn(
+            "https://feeds.bbci.co.uk/news/world/rss.xml", self.por_url
+        )
 
     def test_solo_las_fuentes_esperadas_tienen_campos_opcionales(self):
         con_campos = {
@@ -150,9 +170,122 @@ class TestConfig(unittest.TestCase):
             ),
             "https://www.skysports.com/rss/11095",
             "https://www.gigantes.com/feed/",
+            "https://www.xataka.com/feedburner.xml",
+            "https://www.nbamaniacs.com/feed/",
+            "https://simonwillison.net/atom/everything/",
         }
 
         self.assertEqual(con_campos, esperadas)
+
+    def test_todas_las_fuentes_reales_son_validas(self):
+        for categoria_id, fuente in self.fuentes:
+            with self.subTest(fuente=fuente["nombre"]):
+                self.assertIsNone(noticias.validar_fuente(fuente))
+
+    def test_config_real_pasa_validar_config(self):
+        with redirect_stdout(io.StringIO()):
+            categorias = noticias.validar_config(self.datos, str(RUTA))
+
+        self.assertIsNotNone(categorias)
+
+
+FUENTE_VALIDA = {
+    "nombre": "Fuente de prueba",
+    "url": "https://example.com/feed",
+    "idioma": "es",
+    "tipo": "actualidad",
+}
+
+
+def fuente_con(**cambios):
+    fuente = dict(FUENTE_VALIDA)
+    fuente.update(cambios)
+    return fuente
+
+
+class TestValidacionUrlYTipo(unittest.TestCase):
+    def test_fuente_valida(self):
+        self.assertIsNone(noticias.validar_fuente(FUENTE_VALIDA))
+
+    def test_url_http_y_https_se_aceptan(self):
+        for url in (
+            "http://example.com/feed",
+            "https://example.com/feed",
+            "HTTPS://example.com/feed",
+            "  https://example.com/feed",
+        ):
+            with self.subTest(url=url):
+                self.assertIsNone(
+                    noticias.validar_fuente(fuente_con(url=url))
+                )
+
+    def test_url_sin_esquema_http_se_rechaza(self):
+        for url in (
+            "example.com/feed",
+            "www.example.com/feed",
+            "ftp://example.com/feed",
+            "//example.com/feed",
+            "file:///tmp/feed.xml",
+            "javascript:alert(1)",
+            "/feed",
+        ):
+            with self.subTest(url=url):
+                problema = noticias.validar_fuente(fuente_con(url=url))
+                self.assertIsNotNone(problema)
+                self.assertIn('"url"', problema)
+                self.assertIn("http://", problema)
+                self.assertIn("Fuente de prueba", problema)
+
+    def test_url_vacia_sigue_dando_el_error_de_texto_vacio(self):
+        problema = noticias.validar_fuente(fuente_con(url="  "))
+
+        self.assertIn('"url"', problema)
+        self.assertIn("texto no vacío", problema)
+
+    def test_los_cuatro_tipos_se_aceptan(self):
+        for tipo in ("actualidad", "analisis", "novedades", "aprender"):
+            with self.subTest(tipo=tipo):
+                self.assertIsNone(
+                    noticias.validar_fuente(fuente_con(tipo=tipo))
+                )
+
+    def test_tipo_desconocido_se_rechaza(self):
+        for tipo in ("noticias", "Actualidad", "análisis", "otro", " "):
+            with self.subTest(tipo=tipo):
+                problema = noticias.validar_fuente(fuente_con(tipo=tipo))
+                self.assertIsNotNone(problema)
+                self.assertIn('"tipo"', problema)
+
+    def test_mensaje_de_tipo_lista_los_validos(self):
+        problema = noticias.validar_fuente(fuente_con(tipo="noticias"))
+
+        self.assertIn("Fuente de prueba", problema)
+        for tipo in ("actualidad", "analisis", "novedades", "aprender"):
+            self.assertIn(tipo, problema)
+
+    def test_tipo_no_texto_sigue_dando_el_error_de_texto(self):
+        problema = noticias.validar_fuente(fuente_con(tipo=3))
+
+        self.assertIn("texto no vacío", problema)
+
+    def test_validar_config_rechaza_la_fuente_con_su_categoria(self):
+        datos = {
+            "categorias": {
+                "cat": {
+                    "titulo": "Categoría",
+                    "fuentes": [fuente_con(url="example.com/feed")],
+                }
+            }
+        }
+        salida = io.StringIO()
+
+        with redirect_stdout(salida):
+            categorias = noticias.validar_config(datos, "config.json")
+
+        self.assertIsNone(categorias)
+        self.assertIn("cat", salida.getvalue())
+        self.assertIn("Fuente de prueba", salida.getvalue())
+        self.assertIn("http://", salida.getvalue())
 
 
 if __name__ == "__main__":

@@ -208,7 +208,8 @@ class TestCaptions(unittest.TestCase):
                 1,
                 titulo="T",
                 imagen=IMAGEN,
-                descripcion="😀" * 502,
+                # El encabezado "Categoría" y su salto suman 10 unidades.
+                descripcion="😀" * 497,
             )
         ]
 
@@ -224,7 +225,7 @@ class TestCaptions(unittest.TestCase):
                 1,
                 titulo="T",
                 imagen=IMAGEN,
-                descripcion="😀" * 503,
+                descripcion="😀" * 498,
             )
         ]
 
@@ -276,7 +277,7 @@ class TestTextoYHtml(unittest.TestCase):
         self.assertNotIn("1. ", foto["caption"])
         self.assertIn("1. ", texto["texto"])
 
-    def test_encabezado_solo_en_texto(self):
+    def test_encabezado_en_foto_y_en_texto(self):
         noticias = [
             crear_noticia(1, imagen=IMAGEN),
             crear_noticia(2),
@@ -284,8 +285,61 @@ class TestTextoYHtml(unittest.TestCase):
 
         mensajes = formatear(noticias)
 
-        self.assertNotIn("<b>Categoría</b>", mensajes[0]["caption"])
+        self.assertTrue(
+            mensajes[0]["caption"].startswith("<b>Categoría</b>\n")
+        )
+        self.assertTrue(
+            mensajes[0]["texto"].startswith("<b>Categoría</b>\n")
+        )
         self.assertIn("<b>Categoría</b>", mensajes[1]["texto"])
+
+    def test_cada_foto_lleva_el_encabezado(self):
+        noticias = [
+            crear_noticia(1, imagen=IMAGEN),
+            crear_noticia(2, imagen="https://example.com/dos.jpg"),
+        ]
+
+        mensajes = formatear(noticias)
+
+        fotos = [m for m in mensajes if m["tipo"] == "foto"]
+        self.assertEqual(len(fotos), 2)
+        for foto in fotos:
+            self.assertTrue(foto["caption"].startswith("<b>Categoría</b>\n"))
+
+    def test_encabezado_de_foto_se_escapa(self):
+        radar = crear_radar(
+            [
+                crear_categoria(
+                    [crear_noticia(1, imagen=IMAGEN)], titulo="IA & <datos>"
+                )
+            ]
+        )
+
+        mensajes = formato_telegram.formatear_radar(
+            radar, 400, hace_cuanto, None
+        )
+
+        self.assertTrue(
+            mensajes[0]["caption"].startswith(
+                "<b>IA &amp; &lt;datos&gt;</b>\n"
+            )
+        )
+
+    def test_caption_largo_lleva_encabezado_en_foto_y_texto(self):
+        noticias = [
+            crear_noticia(1, imagen=IMAGEN, descripcion="x " * 600)
+        ]
+
+        mensajes = formatear(noticias, max_descripcion=1500)
+
+        self.assertEqual(mensajes[0]["tipo"], "foto")
+        self.assertTrue(
+            mensajes[0]["caption"].startswith("<b>Categoría</b>\n")
+        )
+        self.assertEqual(mensajes[1]["tipo"], "texto_individual")
+        self.assertTrue(
+            mensajes[1]["texto"].startswith("<b>Categoría</b>\n")
+        )
 
     def test_enlace_invalido_no_crea_etiqueta_a(self):
         noticias = [

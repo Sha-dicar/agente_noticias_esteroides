@@ -320,5 +320,130 @@ class TestNormalizacion(unittest.TestCase):
         self.assertEqual(noticia["descripcion"], "Solo texto")
 
 
+BBC_240 = "https://ichef.bbci.co.uk/ace/standard/240/cpsprodpb/a1/foto.jpg"
+BBC_WS_240 = "https://ichef.bbci.co.uk/ace/ws/240/cpsprodpb/a1/foto.jpg"
+BBC_976 = "https://ichef.bbci.co.uk/ace/standard/976/cpsprodpb/a1/foto.jpg"
+MARCA_150 = "https://e00-marca.uecdn.es/assets/multimedia/imagenes/foto_150x0.jpg"
+MARCA_800 = "https://e00-marca.uecdn.es/assets/multimedia/imagenes/foto_800x0.jpg"
+NBA_300 = "https://www.nbamaniacs.com/wp-content/uploads/2026/11/foto-300x169.jpg"
+NBA_1024 = "https://www.nbamaniacs.com/wp-content/uploads/2026/11/foto-1024x576.jpg"
+
+
+class TestMiniaturasPorUrl(unittest.TestCase):
+    def test_rechaza_las_miniaturas_de_los_casos_reales(self):
+        for url in (BBC_240, BBC_WS_240, MARCA_150, NBA_300):
+            with self.subTest(url=url):
+                self.assertEqual(extraer({"media_thumbnail": [{"url": url}]}), [])
+                self.assertEqual(
+                    extraer({"summary": f'<img src="{url}">'}), []
+                )
+                self.assertEqual(
+                    extraer(
+                        {
+                            "media_content": [
+                                {"url": url, "type": "image/jpeg"}
+                            ]
+                        }
+                    ),
+                    [],
+                )
+
+    def test_acepta_las_versiones_grandes(self):
+        for url in (BBC_976, MARCA_800, NBA_1024):
+            with self.subTest(url=url):
+                self.assertEqual(
+                    extraer({"media_thumbnail": [{"url": url}]}), [url]
+                )
+
+    def test_urls_sin_dimensiones_se_aceptan(self):
+        self.assertEqual(extraer({"media_thumbnail": [{"url": URL1}]}), [URL1])
+
+    def test_limite_399_se_rechaza_y_400_se_acepta(self):
+        pequena = "https://example.com/foto-399x200.jpg"
+        justa = "https://example.com/foto-400x200.jpg"
+
+        self.assertEqual(extraer({"media_thumbnail": [{"url": pequena}]}), [])
+        self.assertEqual(extraer({"media_thumbnail": [{"url": justa}]}), [justa])
+
+    def test_extensiones_y_mayusculas(self):
+        for extension in ("jpg", "jpeg", "png", "webp", "gif", "JPG"):
+            with self.subTest(extension=extension):
+                url = f"https://example.com/foto_200x0.{extension}"
+                self.assertEqual(
+                    extraer({"media_thumbnail": [{"url": url}]}), []
+                )
+
+    def test_numeros_parecidos_que_no_son_dimensiones_no_se_rechazan(self):
+        for url in (
+            "https://example.com/foto-2024x.jpg",
+            "https://example.com/200x100/foto.jpg",
+            "https://example.com/foto.jpg?size=200x100",
+            "https://example.com/standard/foto.jpg",
+        ):
+            with self.subTest(url=url):
+                self.assertEqual(
+                    extraer({"media_thumbnail": [{"url": url}]}), [url]
+                )
+
+    def test_si_la_miniatura_va_primero_se_usa_la_grande(self):
+        entrada = {
+            "media_thumbnail": [{"url": MARCA_150}],
+            "summary": f'<img src="{MARCA_800}">',
+        }
+
+        self.assertEqual(extraer(entrada), [MARCA_800])
+
+    def test_solo_miniatura_deja_imagen_en_none(self):
+        entrada = {
+            "title": "Titulo",
+            "link": "https://example.com/noticia",
+            "media_thumbnail": [{"url": BBC_240}],
+        }
+
+        noticia = fuentes.normalizar_entrada(
+            entrada, "Fuente", "categoria", "tipo", "es", fuentes.limpiar_texto
+        )
+
+        self.assertIsNone(noticia["imagen"])
+
+    def test_noticia_con_miniatura_se_envia_como_texto(self):
+        import formato_telegram
+
+        entrada = {
+            "title": "Titulo",
+            "link": "https://example.com/noticia",
+            "published_parsed": None,
+            "media_thumbnail": [{"url": NBA_300}],
+        }
+        noticia = fuentes.normalizar_entrada(
+            entrada, "Fuente", "cat", "tipo", "es", fuentes.limpiar_texto
+        )
+        radar = {
+            "categorias": [
+                {
+                    "id": "cat",
+                    "titulo": "Categoría",
+                    "noticias": [noticia],
+                    "omitidas": {
+                        "sin_fecha": 0,
+                        "excluidas": 0,
+                        "duplicadas": 0,
+                        "ya_vistas": 0,
+                    },
+                }
+            ],
+            "resumen": {"fuentes_consultadas": 1, "con_error": 0},
+            "avisos": [],
+        }
+
+        mensajes = formato_telegram.formatear_radar(
+            radar, 400, lambda fecha: "hace 1 h", None
+        )
+
+        tipos = [mensaje["tipo"] for mensaje in mensajes]
+        self.assertNotIn("foto", tipos)
+        self.assertIn("texto", tipos)
+
+
 if __name__ == "__main__":
     unittest.main()

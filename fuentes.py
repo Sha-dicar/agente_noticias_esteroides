@@ -1,13 +1,13 @@
 """Descarga de feeds RSS y normalización de sus entradas."""
 
 import calendar
-import gzip
 import html
 import ipaddress
 import re
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 from html.parser import HTMLParser
 
 import feedparser
@@ -16,6 +16,10 @@ import feedparser
 CABECERAS = {
     "User-Agent": "agente-noticias-personal/0.1 (uso personal, aprendizaje)"
 }
+
+# Tope de lectura de un feed (y de lo que resulte al descomprimirlo).
+LIMITE_BYTES_FEED = 5 * 1024 * 1024
+_LIMITE_TEXTO = f"{LIMITE_BYTES_FEED // (1024 * 1024)} MB"
 
 # Umbral orientativo: no decide si una descripción es buena, solo si merece la
 # pena comprobar otros campos del feed por si aportan contexto adicional.
@@ -69,7 +73,9 @@ def descargar_feed(url):
         peticion = urllib.request.Request(url, headers=CABECERAS)
         # Pasamos bytes a feedparser para usar nuestro timeout y cabecera.
         with urllib.request.urlopen(peticion, timeout=15) as respuesta:
-            datos = respuesta.read()
+            # Se lee un byte de más para saber si se supera el límite sin
+            # traer a memoria el resto de la respuesta.
+            datos = respuesta.read(LIMITE_BYTES_FEED + 1)
     except urllib.error.HTTPError as error:
         return None, f"HTTP {error.code}: {error.reason}"
     except urllib.error.URLError as error:
@@ -83,10 +89,26 @@ def descargar_feed(url):
     except Exception as error:
         return None, f"Error inesperado al descargar: {error}"
 
+    if len(datos) > LIMITE_BYTES_FEED:
+        return None, f"La respuesta supera el límite de {_LIMITE_TEXTO}."
+
     # Algunos servidores envían gzip sin que lo hayamos pedido.
     if datos[:2] == b"\x1f\x8b":
         try:
-            datos = gzip.decompress(datos)
+            # Se limita también lo descomprimido: un archivo pequeño podría
+            # expandirse a cientos de MB.
+            descompresor = zlib.decompressobj(wbits=31)
+            descomprimidos = descompresor.decompress(
+                datos, LIMITE_BYTES_FEED + 1
+            )
+            if len(descomprimidos) > LIMITE_BYTES_FEED:
+                return None, (
+                    "La respuesta descomprimida supera el límite de "
+                    f"{_LIMITE_TEXTO}."
+                )
+            if not descompresor.eof:
+                raise EOFError("el archivo gzip está incompleto")
+            datos = descomprimidos
         except Exception as error:
             return None, f"No se pudo descomprimir la respuesta gzip: {error}"
 
@@ -220,10 +242,31 @@ def _normalizar_parrafos(texto):
     return "\n".join(salida).strip()
 
 
+# Entidad HTML que ha sobrevivido a la primera decodificación, por ejemplo
+# "&nbsp;" que llegó como "&amp;nbsp;".
+_RE_ENTIDAD_RESIDUAL = re.compile(
+    r"&(#\d+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*);"
+)
+
+# Estas tres no se decodifican en la segunda pasada: "&lt;" y "&gt;" deben
+# seguir siendo texto (no etiquetas) y "&amp;" evita crear entidades nuevas.
+_ENTIDADES_CONSERVADAS = {"lt", "gt", "amp"}
+
+
+def _decodificar_entidad_residual(coincidencia):
+    """Decodifica una entidad residual salvo lt, gt y amp."""
+    if coincidencia.group(1) in _ENTIDADES_CONSERVADAS:
+        return coincidencia.group(0)
+    return html.unescape(coincidencia.group(0))
+
+
 def limpiar_texto_con_parrafos(texto):
     """Convierte HTML en texto plano conservando párrafos útiles.
 
-    Las entidades se decodifican una sola vez. Los símbolos < y > que llegan
+    Las entidades se decodifican en el análisis y, como algunos feeds (por
+    ejemplo Marca) las escapan dos veces, en una segunda pasada se decodifican
+    las que quedan en texto literal (como "&nbsp;"). Esa segunda pasada es
+    única y no toca "&lt;", "&gt;" ni "&amp;": los símbolos < y > que llegan
     escapados se conservan como texto y no se vuelven a interpretar como
     etiquetas HTML.
     """
@@ -238,7 +281,10 @@ def limpiar_texto_con_parrafos(texto):
         # Un HTML mal formado no debe impedir conservar el texto ya leído.
         pass
 
-    return _normalizar_parrafos("".join(lector.partes))
+    texto_plano = _RE_ENTIDAD_RESIDUAL.sub(
+        _decodificar_entidad_residual, "".join(lector.partes)
+    )
+    return _normalizar_parrafos(texto_plano)
 
 
 def _esta_contenido(texto, otro):
@@ -539,11 +585,44 @@ def _bloques_html(entrada):
     return bloques
 
 
+# Una foto de menos de este ancho se ve mal en Telegram, así que no se usa.
+ANCHO_MINIMO_FOTO = 400
+
+# BBC indica el ancho en un segmento de la ruta: /standard/240/ o /ws/240/.
+_RE_ANCHO_SEGMENTO = re.compile(r"/(?:standard|ws)/(\d+)/")
+
+# Marca (_150x0.jpg) y WordPress, como NBAmaniacs (-300x169.jpg), indican las
+# dimensiones al final del nombre del archivo; el primer número es el ancho.
+_RE_ANCHO_SUFIJO = re.compile(
+    r"[-_](\d+)x\d+\.(?:jpe?g|png|webp|gif)$", re.IGNORECASE
+)
+
+
+def _url_con_ancho_pequeno(url):
+    """Indica si la ruta de la URL declara un ancho menor que el mínimo.
+
+    Solo se lee el texto de la URL: no se hace ninguna petición de red, así que
+    una miniatura sin pistas de tamaño en la URL no se detecta.
+    """
+    try:
+        ruta = urllib.parse.urlsplit(url.strip()).path
+    except ValueError:
+        return False
+
+    anchos = [int(ancho) for ancho in _RE_ANCHO_SEGMENTO.findall(ruta)]
+    sufijo = _RE_ANCHO_SUFIJO.search(ruta)
+    if sufijo:
+        anchos.append(int(sufijo.group(1)))
+
+    return any(ancho < ANCHO_MINIMO_FOTO for ancho in anchos)
+
+
 def extraer_imagenes(entrada):
     """Devuelve las URLs de imagen únicas, en orden de prioridad.
 
     Primero se usan los campos multimedia del feed y después las etiquetas
-    img del HTML. Dentro de cada grupo se conserva el orden de aparición.
+    img del HTML. Dentro de cada grupo se conserva el orden de aparición. Se
+    descartan las imágenes cuya URL indica un ancho pequeño.
     """
     urls = []
     vistas = set()
@@ -555,6 +634,8 @@ def extraer_imagenes(entrada):
         if not _url_imagen_valida(url):
             return
         limpia = url.strip()
+        if _url_con_ancho_pequeno(limpia):
+            return
         if limpia in vistas:
             return
         vistas.add(limpia)
@@ -579,6 +660,12 @@ def extraer_imagenes(entrada):
     return urls
 
 
+# Marcadores que se muestran cuando una entrada no trae título o enlace. No son
+# datos reales, así que nunca deben usarse como clave para detectar duplicados.
+SIN_TITULO = "(sin título)"
+SIN_ENLACE = "(sin enlace)"
+
+
 def normalizar_entrada(entrada, fuente, categoria, tipo, idioma, limpiar):
     """Convierte una entrada de feedparser en una noticia normalizada.
 
@@ -588,11 +675,11 @@ def normalizar_entrada(entrada, fuente, categoria, tipo, idioma, limpiar):
     imagenes = extraer_imagenes(entrada)
     titulo = (
         " ".join(html.unescape(entrada.get("title") or "").split())
-        or "(sin título)"
+        or SIN_TITULO
     )
     return {
         "titulo": titulo,
-        "enlace": entrada.get("link") or "(sin enlace)",
+        "enlace": entrada.get("link") or SIN_ENLACE,
         "fuente": fuente,
         "categoria": categoria,
         "fecha": fecha_utc(entrada),
@@ -609,7 +696,14 @@ def normalizar_entrada(entrada, fuente, categoria, tipo, idioma, limpiar):
 
 def clave_enlace(url):
     """Clave de un enlace: minúsculas en esquema/host, sin fragmento,
-    sin barra final ni parámetros de seguimiento."""
+    sin barra final ni parámetros de seguimiento.
+
+    Devuelve None si no hay enlace real (vacío o el marcador SIN_ENLACE): así
+    no se compara ni se guarda como clave de duplicado.
+    """
+    if not url or not url.strip() or url == SIN_ENLACE:
+        return None
+
     partes = urllib.parse.urlsplit(url)
     parametros = urllib.parse.parse_qsl(partes.query, keep_blank_values=True)
 
@@ -634,5 +728,12 @@ def clave_enlace(url):
 
 
 def clave_titulo(titulo):
-    """Clave de un título: minúsculas y espacios colapsados."""
-    return " ".join(titulo.lower().split())
+    """Clave de un título: minúsculas y espacios colapsados.
+
+    Devuelve None si no hay título real (vacío o el marcador SIN_TITULO).
+    """
+    if not titulo or titulo == SIN_TITULO:
+        return None
+
+    clave = " ".join(titulo.lower().split())
+    return clave or None
