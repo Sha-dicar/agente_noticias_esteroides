@@ -9,7 +9,18 @@
         {"nombre": "Fabric Blog", "url": "https://blog.fabric.microsoft.com/en-nz/blog/feed/", "idioma": "en", "tipo": "novedades"},
         {"nombre": "Excelerator BI", "url": "https://exceleratorbi.com.au/feed", "idioma": "en", "tipo": "analisis"},
         {"nombre": "Power BI Blog oficial", "url": "https://powerbi.microsoft.com/es-es/blog/feed/", "idioma": "en", "tipo": "novedades"},
-        {"nombre": "Guy in a Cube (YouTube)", "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCFp1vaKzpfvoGai0vE5VJ0w", "idioma": "en", "tipo": "aprender", "excluir": ["/shorts/"]}
+        {"nombre": "Guy in a Cube (YouTube)", "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCFp1vaKzpfvoGai0vE5VJ0w", "idioma": "en", "tipo": "aprender", "excluir": ["/shorts/"]},
+        {"nombre": "Lucas Mengual - Hablando de Data", "url": "https://hablandodedata.substack.com/feed", "idioma": "es", "tipo": "analisis"},
+        {"nombre": "Israel Álvarez - Lo que Cuentan los Datos", "url": "https://ezapiens.substack.com/feed", "idioma": "es", "tipo": "analisis"},
+        {"nombre": "Fernando Pullutasig - Beat Data", "url": "https://fernandopullutasig.com/feed/", "idioma": "es", "tipo": "analisis"},
+        {"nombre": "Álvaro Badillo - Xerppa", "url": "https://alvarobadilloxerppa.substack.com/feed", "idioma": "es", "tipo": "analisis"},
+        {"nombre": "Miguel Troyano", "url": "https://www.migueltroyano.com/feed/", "idioma": "es", "tipo": "analisis"},
+        {"nombre": "Los Datos como Herramienta", "url": "https://losdatoscomoherramienta.blogspot.com/feeds/posts/default?alt=rss", "idioma": "es", "tipo": "analisis"},
+        {"nombre": "Mónica Mesa", "url": "https://www.monicamesa.es/feed/", "idioma": "es", "tipo": "analisis"},
+        {"nombre": "FourMoo", "url": "https://www.fourmoo.com/feed", "idioma": "en", "tipo": "analisis"},
+        {"nombre": "Data Bear", "url": "https://databear.com/feed", "idioma": "en", "tipo": "analisis"},
+        {"nombre": "Phil Seamark", "url": "https://dax.tips/feed/", "idioma": "en", "tipo": "analisis"},
+        {"nombre": "Data Mozart", "url": "https://datamozart.substack.com/feed", "idioma": "en", "tipo": "analisis"}
       ]
     },
     "ia_programacion": {
@@ -59,8 +70,9 @@
     "baloncesto": {
       "titulo": "Baloncesto",
       "temas": ["Real Madrid baloncesto", "Euroliga", "Liga Endesa", "NBA"],
+      "max": 2,
       "fuentes": [
-        {"nombre": "Marca baloncesto", "url": "https://e00-marca.uecdn.es/rss/baloncesto.xml", "idioma": "es", "tipo": "actualidad"},
+        {"nombre": "NBAmaniacs", "url": "https://www.nbamaniacs.com/feed/", "idioma": "es", "tipo": "actualidad"},
         {"nombre": "Gigantes del Basket", "url": "https://www.gigantes.com/feed/", "idioma": "es", "tipo": "actualidad", "max": 2}
       ]
     }

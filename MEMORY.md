@@ -20,7 +20,7 @@ automatización.
 - Historial local (**tests automáticos**).
 - Terminal, Telegram simulado y real (**tests automáticos**; **ejecución real del usuario**).
 - Fotos con `--imagenes` (**tests automáticos**; **ejecución real del usuario**).
-- Diagnóstico de feeds y contenido (**sin verificar en esta sesión**).
+- Diagnóstico de contenido (**tests automáticos**); diagnóstico de candidatos de feeds (**sin verificación específica registrada**).
 - Workflow de GitHub Actions (**sin verificar en GitHub**; ver sección 8).
 
 No hay interfaz gráfica. La automatización es un workflow preparado, todavía no
@@ -38,10 +38,10 @@ typecheck.
 - **`formato_telegram.py`** — Formateador puro. Convierte el radar en mensajes HTML (solo `b`, `i`, `a`), selecciona fotos, calcula captions, agrupa texto sin partir noticias y añade un resumen. Valida enlaces y no imprime, no usa red ni lee credenciales.
 - **`telegram_texto.py`** — Mide texto visible: interpreta entidades, ignora etiquetas y cuenta unidades UTF-16; los emojis fuera del BMP cuentan dos. Límites: 4.096 texto, 1.024 caption y 3.800 agrupación.
 - **`telegram_envio.py`** — Envío con la Bot API y librería estándar. Lee credenciales de variables de entorno o de un archivo local fuera del repositorio. Envía `sendMessage` con HTML y `link_preview_options`, y `sendPhoto` con caption. Redacta errores sin URL ni token, no se detiene al primer fallo y una foto fallida cae a texto. `noticias_entregadas()` decide qué se registra.
-- **`config.json`** — Categorías con `titulo`, `temas` opcional y `fuentes`. Cada fuente tiene `nombre`, `url`, `idioma`, `tipo` (`actualidad`, `analisis`, `novedades`, `aprender`) y, opcionalmente, `max` y `excluir`. Contiene 32 fuentes: datos 6, IA y programación 10, actualidad/finanzas 10, fútbol 5 y baloncesto 1.
+- **`config.json`** — Categorías con `titulo`, `temas` opcional y `fuentes`. Cada fuente tiene `nombre`, `url`, `idioma`, `tipo` (`actualidad`, `analisis`, `novedades`, `aprender`) y, opcionalmente, `max` y `excluir`. Contiene 34 fuentes: datos 6, IA y programación 10, actualidad/finanzas 11, fútbol 5 y baloncesto 2.
 - **`comprobar_feeds.py` y `feeds_candidatos.txt`** — Diagnóstico de candidatos con formato `categoria|nombre|url`: HTTP, entradas, `bozo`, fecha más reciente y campos de la primera entrada. No participa en el radar y no aplica gzip.
-- **`diagnostico_contenido.py`** — Diagnóstico de solo lectura de los feeds de `config.json`: imágenes, campos y longitudes de descripción. No modifica archivos ni descarga imágenes o páginas. Admite `--config` y `--categoria`.
-- **Pruebas** — Ocho archivos `test_*.py` con mocks, sin red ni credenciales reales. `python -B -m unittest discover -q` terminó el 2026-11-04 con `Ran 155 tests` y `OK`.
+- **`diagnostico_contenido.py`** — Diagnóstico de solo lectura de los feeds de `config.json`: imágenes, campos, descripciones y fallos por fuente. Reutiliza la selección de descripción y las reglas de imágenes del radar, y conserva categoría, nombre y motivo en los fallos. No modifica archivos ni descarga imágenes o páginas. Admite `--config` y `--categoria`.
+- **Pruebas** — Nueve archivos `test_*.py` con mocks, sin red ni credenciales reales. `python -B -m unittest` terminó el 2026-11-09 con `Ran 202 tests` y `OK`.
 - **`docs/decisiones.md`** — Registro de decisiones y notas fechadas.
 - **`datos/`** — Carpeta local ignorada por Git; contiene `historial.json`, que se crea o actualiza solo al guardar.
 
@@ -109,8 +109,8 @@ por el usuario; aspecto visual de las fotos en el móvil sin confirmar.
 - Workflow implementado localmente en `.github/workflows/radar.yml`.
 - Configuración general de GitHub Actions comprobada localmente: permisos `contents: write`, concurrencia `radar-noticias` sin cancelar, `checkout@v7`, `setup-python@v7`, Python 3.12 con caché de pip y tests previos.
 - Horarios: 07:17, 15:17 y 23:17 (Europe/Madrid). GitHub puede retrasarlos.
-- Manual: por defecto `simulacion`; `produccion` se elige a mano. Programado: produce solo con `RADAR_PRODUCCION_ACTIVA=true`; si no, queda desactivado.
-- Producción: descarga la rama `historial`, valida el JSON, envía por Telegram y sube el historial con commit y push sin force push. Si falla el guardado o el push, falla la ejecución. Si el radar falla tras entregar, se intenta guardar y después se marca el fallo. Sin noticias nuevas no se reescribe.
+- Manual: por defecto `simulacion` e `historial=no`; `produccion` e historial se eligen a mano. Programado: produce solo con `RADAR_PRODUCCION_ACTIVA=true`; si no, queda desactivado, y siempre usa `historial=no`.
+- Producción con `historial=si`: descarga y valida la rama `historial`, envía por Telegram y sube el historial con commit y push sin force push. Sin historial: ejecuta `--sin-historial --no-guardar` y no descarga ni guarda. Si falla el guardado o el push, falla la ejecución. Si el radar falla tras entregar, se intenta guardar y después se marca el fallo. Sin noticias nuevas no se reescribe.
 - **Rama `historial`: no creada. Workflow: no ejecutado en GitHub.**
 - **Secretos `TELEGRAM_BOT_TOKEN` y `TELEGRAM_CHAT_ID`: no configurados.**
 - **Variable `RADAR_PRODUCCION_ACTIVA`: no creada; producción no activada.**
@@ -141,7 +141,7 @@ real necesita credenciales configuradas fuera del repositorio.
 - Telegram: `link_preview_options`, errores sin URL ni token, límites UTF-16, fallback de foto y registro solo de noticias entregadas.
 
 ## 11. Limitaciones conocidas
-- `docs/decisiones.md` indica 31 fuentes; `config.json` tiene 32.
+- `docs/decisiones.md` indica 31 fuentes; `config.json` tiene 34.
 - Cobertura parcial: faltan lint, typecheck y pruebas de partes del radar. Sin filtros de relevancia; fuentes de IA pueden traer noticias fuera de tema.
 - Pendiente excluir Shorts de YouTube y directos/live blogs. Posible duplicación entre BBC Premier League y BBC Sport fútbol. Pendiente prioridad por fuente o categoría.
 - `comprobar_feeds.py` no aplica gzip. Deuda técnica: `published_parsed` y `updated_parsed` se conservan solo para el filtro por antigüedad.

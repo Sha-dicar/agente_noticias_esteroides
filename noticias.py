@@ -217,6 +217,19 @@ def validar_config(datos, ruta):
             )
             return None
 
+        if "max" in categoria:
+            maximo = categoria["max"]
+            if (
+                isinstance(maximo, bool)
+                or not isinstance(maximo, int)
+                or maximo <= 0
+            ):
+                print(
+                    f"En '{ruta}', la categoría '{categoria_id}' debe tener "
+                    '"max" como un entero mayor que cero.'
+                )
+                return None
+
         temas = categoria.get("temas")
         if temas is not None and (
             not isinstance(temas, list)
@@ -688,8 +701,14 @@ def construir_radar(categorias, dias, max_fuente, max_categoria, registro):
             duplicadas += internas
             listas_fuente.append(noticias)
 
+        limite_categoria = min(
+            categoria.get("max", max_categoria), max_categoria
+        )
         elegidas, entre_fuentes = repartir_por_turnos(
-            listas_fuente, max_categoria, enlaces_mostrados, titulos_mostrados
+            listas_fuente,
+            limite_categoria,
+            enlaces_mostrados,
+            titulos_mostrados,
         )
         duplicadas += entre_fuentes
 

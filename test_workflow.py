@@ -62,45 +62,64 @@ class TestWorkflow(unittest.TestCase):
 
     def test_determinar_modo_publica_historial(self):
         modo = self._bloque("Determinar modo")
-
-        self.assertIn("historial=no", modo)
-        self.assertNotIn("historial=si", modo)
-        self.assertIn(
-            'historial="${{ inputs.historial }}"',
-            modo,
+        tramo = self._tramo_schedule()
+        rama_activa, rama_inactiva = self._ramas_schedule()
+        inicio_condicion = tramo.index(
+            'if [ "${{ vars.RADAR_PRODUCCION_ACTIVA }}" = "true" ]; then'
         )
+
+        self.assertLess(tramo.index("historial=no"), inicio_condicion)
+        self.assertIn("historial=si", rama_activa)
+        self.assertNotIn("historial=si", rama_inactiva)
+        self.assertIn('modo="${{ inputs.modo }}"', modo)
+        self.assertIn('historial="${{ inputs.historial }}"', modo)
         self.assertIn(
             'echo "historial=$historial" >> "$GITHUB_OUTPUT"',
             modo,
         )
 
-    def test_schedule_con_produccion_activa_usa_produccion_sin_historial(self):
+    def test_schedule_con_produccion_activa_usa_historial(self):
         tramo = self._tramo_schedule()
-        rama_activa, _ = self._ramas_schedule()
+        rama_activa, rama_inactiva = self._ramas_schedule()
 
         self.assertIn("historial=no", tramo)
-        self.assertNotIn("historial=si", tramo)
-        self.assertNotIn("inputs.historial", tramo)
         self.assertIn("modo=produccion", rama_activa)
+        self.assertIn("historial=si", rama_activa)
         self.assertNotIn("modo=desactivado", rama_activa)
+        self.assertNotIn("historial=si", rama_inactiva)
+        self.assertNotIn("inputs.historial", tramo)
 
     def test_schedule_sin_produccion_activa_queda_desactivado(self):
+        tramo = self._tramo_schedule()
         _, rama_inactiva = self._ramas_schedule()
+        inicio_condicion = tramo.index(
+            'if [ "${{ vars.RADAR_PRODUCCION_ACTIVA }}" = "true" ]; then'
+        )
 
+        self.assertLess(tramo.index("historial=no"), inicio_condicion)
         self.assertIn("modo=desactivado", rama_inactiva)
         self.assertNotIn("modo=produccion", rama_inactiva)
+        self.assertNotIn("historial=si", rama_inactiva)
 
-    def test_schedule_sin_historial_no_ejecuta_pasos_remotos(self):
+    def test_schedule_desactivado_no_ejecuta_pasos_remotos(self):
         tramo = self._tramo_schedule()
-        condicion = "steps.modo.outputs.historial == 'si'"
+        _, rama_inactiva = self._ramas_schedule()
+        condicion_historial = "steps.modo.outputs.historial == 'si'"
 
         self.assertIn("historial=no", tramo)
+        self.assertIn("modo=desactivado", rama_inactiva)
+        self.assertNotIn("historial=si", rama_inactiva)
         for nombre in (
             "Checkout de la rama historial",
             "Validar historial",
             "Guardar historial en la rama",
         ):
-            self.assertIn(condicion, self._bloque(nombre))
+            bloque = self._bloque(nombre)
+            self.assertIn(
+                "steps.modo.outputs.modo == 'produccion'",
+                bloque,
+            )
+            self.assertIn(condicion_historial, bloque)
         self.assertIn(
             "python -u noticias.py --telegram --sin-historial "
             "--no-guardar $RADAR_LIMITES",

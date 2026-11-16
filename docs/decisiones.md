@@ -60,3 +60,11 @@
 - Si el radar falla despues de entregar noticias, se guarda el historial y luego se marca el fallo.
 - Un fallo total de fuentes no envia ni guarda nada.
 - Sin noticias nuevas no se reescribe el historial.
+
+## Hecho (14 nov)
+- Baloncesto: se sustituye Marca baloncesto por NBAmaniacs, comprobado antes con `comprobar_feeds.py` (HTTP 200, 15 entradas, última 2026-11-13 20:07); se conserva Gigantes del Basket. Total: 45 fuentes.
+- Nuevo `max` opcional por categoría. El límite efectivo es `min(max de la categoría, --max-categoria)`; baloncesto queda limitado a 2 noticias. El `max` por fuente y los límites globales no cambian.
+
+## Preparado (14 nov)
+- Las ejecuciones programadas usarán `historial=si` cuando `RADAR_PRODUCCION_ACTIVA=true`; si la producción está desactivada, seguirán con `modo=desactivado` e `historial=no`. Las ejecuciones manuales conservan su comportamiento.
+- El cambio está preparado localmente. La activación efectiva queda pendiente de crear y publicar la rama `historial` con `datos/historial.json`, configurar los secretos y la variable `RADAR_PRODUCCION_ACTIVA`, y publicar estos cambios.

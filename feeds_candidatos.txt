@@ -34,3 +34,9 @@ futbol|Sky Sports futbol|https://www.skysports.com/rss/11095
 baloncesto|Marca baloncesto|https://e00-marca.uecdn.es/rss/baloncesto.xml
 baloncesto|Gigantes del Basket|https://www.gigantes.com/feed/
 ciencia_espacio|NASA Astronomy Picture of the Day|https://science.nasa.gov/feed/apod-basic/
+datos|Fernando Pullutasig - Beat Data|https://fernandopullutasig.com/feed/
+datos|Datos a mi ritmo|https://datosamiritmo.com/feed/
+datos|Lucas Mengual - Hablando de Data|https://hablandodedata.substack.com/feed
+datos|Israel Álvarez - Lo que Cuentan los Datos|https://ezapiens.substack.com/feed
+datos|Víctor Guzmán - Dataverso|https://dataversodata.substack.com/feed
+datos|Álvaro Badillo - Xerppa|https://alvarobadilloxerppa.substack.com/feed

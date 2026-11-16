@@ -29,7 +29,7 @@ class TestConfig(unittest.TestCase):
     def test_total_y_urls_unicas(self):
         urls = [fuente["url"] for _, fuente in self.fuentes]
 
-        self.assertEqual(len(urls), 34)
+        self.assertEqual(len(urls), 45)
         self.assertEqual(len(urls), len(set(urls)))
 
     def test_cinco_dias_economia(self):
@@ -65,6 +65,26 @@ class TestConfig(unittest.TestCase):
         self.assertEqual(
             sum(1 for fuente in fuentes if fuente["url"] == esperada["url"]),
             1,
+        )
+
+    def test_baloncesto_sustituye_marca_por_nbamaniacs(self):
+        categoria = self.categorias["baloncesto"]
+        fuentes = categoria["fuentes"]
+        esperada = {
+            "nombre": "NBAmaniacs",
+            "url": "https://www.nbamaniacs.com/feed/",
+            "idioma": "es",
+            "tipo": "actualidad",
+        }
+
+        self.assertEqual(categoria["max"], 2)
+        self.assertEqual(
+            [fuente["nombre"] for fuente in fuentes],
+            ["NBAmaniacs", "Gigantes del Basket"],
+        )
+        self.assertEqual(self.por_url[esperada["url"]], esperada)
+        self.assertNotIn(
+            "https://e00-marca.uecdn.es/rss/baloncesto.xml", self.por_url
         )
 
     def test_exclusiones_indicadas_por_url(self):
