@@ -395,7 +395,6 @@ class TestHistorialTelegram(unittest.TestCase):
     def test_sin_historial_no_consulta_ya_vistas(self):
         noticia = crear_noticia("Primera")
         noticia["fecha"] = int(time.time())
-        noticia["published_parsed"] = time.gmtime()
         fuente = {
             "nombre": "Fuente",
             "url": "https://example.com/feed",
@@ -450,7 +449,6 @@ class TestHistorialTelegram(unittest.TestCase):
     def test_procesar_fuente_sin_registro_no_consulta_historial(self):
         noticia = crear_noticia("Primera")
         noticia["fecha"] = int(time.time())
-        noticia["published_parsed"] = time.gmtime()
         fuente = {
             "nombre": "Fuente",
             "url": "https://example.com/feed",
@@ -478,7 +476,7 @@ class TestHistorialTelegram(unittest.TestCase):
             )
 
         esta_vista.assert_not_called()
-        self.assertEqual(len(resultado[0]), 1)
+        self.assertEqual(len(resultado["noticias"]), 1)
 
     def test_imagenes_por_defecto_pasa_none(self):
         contexto = ejecutar_main(

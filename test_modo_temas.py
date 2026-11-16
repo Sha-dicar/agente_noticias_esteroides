@@ -8,10 +8,11 @@ from contextlib import redirect_stdout
 from types import SimpleNamespace
 from unittest import mock
 
+import fuentes
 import noticias
 
 
-URL = "https://news.google.com/rss/search?q=tema"
+URL ="https://news.google.com/rss/search?q=tema"
 
 
 def crear_entrada(titulo="Titular"):
@@ -165,10 +166,70 @@ class TestConstruirUrl(unittest.TestCase):
         self.assertEqual(url.count("&hl="), 1)
 
 
+class TestFiltrarPorFechaDelRadar(unittest.TestCase):
+    """El radar filtra noticias normalizadas usando su campo "fecha"."""
+
+    def filtrar(self, lista, dias=7):
+        with con_tiempo_fijo():
+            return noticias.filtrar_por_antigüedad(lista, dias)
+
+    def test_conserva_lo_reciente_y_descarta_lo_antiguo(self):
+        reciente = {"fecha": AHORA - DIA}
+        antigua = {"fecha": AHORA - 10 * DIA}
+
+        self.assertEqual(self.filtrar([reciente, antigua]), [reciente])
+
+    def test_el_limite_exacto_se_conserva_y_un_segundo_antes_no(self):
+        justo = {"fecha": AHORA - 7 * DIA}
+        pasado = {"fecha": AHORA - 7 * DIA - 1}
+
+        self.assertEqual(self.filtrar([justo, pasado]), [justo])
+
+    def test_fecha_none_se_descarta(self):
+        self.assertEqual(self.filtrar([{"fecha": None}]), [])
+
+    def test_ignora_los_campos_crudos_de_feedparser(self):
+        # Solo cuenta "fecha": una noticia normalizada ya no los lleva.
+        noticia = {"fecha": None, "published_parsed": fecha(DIA)}
+
+        self.assertEqual(self.filtrar([noticia]), [])
+
+    def test_conserva_el_orden(self):
+        lista = [
+            {"titulo": "a", "fecha": AHORA - DIA},
+            {"titulo": "b", "fecha": AHORA - 2 * DIA},
+            {"titulo": "c", "fecha": AHORA - 3 * DIA},
+        ]
+
+        resultado = self.filtrar(lista)
+
+        self.assertEqual([n["titulo"] for n in resultado], ["a", "b", "c"])
+
+    def test_noticia_normalizada_no_lleva_fechas_crudas(self):
+        entrada = {
+            "title": "T",
+            "link": "https://example.com/t",
+            "published_parsed": fecha(DIA),
+            "updated_parsed": fecha(DIA),
+        }
+
+        noticia = fuentes.normalizar_entrada(
+            entrada, "F", "cat", "actualidad", "es", lambda texto: texto
+        )
+
+        self.assertNotIn("published_parsed", noticia)
+        self.assertNotIn("updated_parsed", noticia)
+        self.assertEqual(noticia["fecha"], AHORA - DIA)
+
+
 class TestFiltrarPorAntiguedad(unittest.TestCase):
+    """El modo temas filtra entradas crudas de feedparser con fecha_utc."""
+
     def filtrar(self, entradas, dias=7):
         with con_tiempo_fijo():
-            return noticias.filtrar_por_antigüedad(entradas, dias)
+            return noticias.filtrar_por_antigüedad(
+                entradas, dias, obtener_fecha=fuentes.fecha_utc
+            )
 
     def test_conserva_lo_reciente_y_descarta_lo_antiguo(self):
         reciente = {"published_parsed": fecha(DIA)}

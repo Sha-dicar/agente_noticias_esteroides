@@ -348,6 +348,7 @@ class TestOmitidasPorCategoria(unittest.TestCase):
                 "duplicadas": 1,
                 "ya_vistas": 1,
                 "contenido": 1,
+                "misma_historia": 0,
             },
         )
 

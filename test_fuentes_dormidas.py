@@ -37,7 +37,7 @@ def feed_con(*entradas):
     return SimpleNamespace(entries=list(entradas), bozo=0)
 
 
-def procesar(feed, contadores=None):
+def procesar(feed):
     with mock.patch(
         "noticias.fuentes.descargar_feed", return_value=(feed, None)
     ), mock.patch("noticias.time.time", return_value=AHORA):
@@ -48,80 +48,76 @@ def procesar(feed, contadores=None):
             3,
             noticias.limpiar_descripcion,
             None,
-            contadores,
         )
 
 
 class TestDeteccion(unittest.TestCase):
     def test_entrada_mas_reciente_de_40_dias_es_dormida(self):
-        contadores = {"contenido": 0}
-
-        procesar(
-            feed_con(crear_entrada(1, 40), crear_entrada(2, 100)), contadores
+        resultado = procesar(
+            feed_con(crear_entrada(1, 40), crear_entrada(2, 100))
         )
 
         self.assertEqual(
-            contadores["dormidas"],
-            [{"fuente": "Feed de prueba", "dias": 40}],
+            resultado["dormida"],
+            {"fuente": "Feed de prueba", "dias": 40},
         )
 
     def test_entrada_de_10_dias_no_es_dormida(self):
-        contadores = {"contenido": 0}
+        resultado = procesar(feed_con(crear_entrada(1, 10)))
 
-        procesar(feed_con(crear_entrada(1, 10)), contadores)
-
-        self.assertNotIn("dormidas", contadores)
+        self.assertIsNone(resultado["dormida"])
 
     def test_justo_en_el_limite_no_es_dormida(self):
-        contadores = {"contenido": 0}
-
-        procesar(
-            feed_con(crear_entrada(1, noticias.DIAS_FUENTE_DORMIDA)),
-            contadores,
+        resultado = procesar(
+            feed_con(crear_entrada(1, noticias.DIAS_FUENTE_DORMIDA))
         )
 
-        self.assertNotIn("dormidas", contadores)
+        self.assertIsNone(resultado["dormida"])
 
     def test_pasado_el_limite_es_dormida(self):
-        contadores = {"contenido": 0}
-
-        procesar(
-            feed_con(crear_entrada(1, noticias.DIAS_FUENTE_DORMIDA + 1)),
-            contadores,
+        resultado = procesar(
+            feed_con(crear_entrada(1, noticias.DIAS_FUENTE_DORMIDA + 1))
         )
 
-        self.assertEqual(len(contadores["dormidas"]), 1)
+        self.assertIsNotNone(resultado["dormida"])
 
     def test_cuenta_la_entrada_mas_reciente(self):
-        contadores = {"contenido": 0}
-
-        procesar(
-            feed_con(crear_entrada(1, 90), crear_entrada(2, 2)), contadores
+        resultado = procesar(
+            feed_con(crear_entrada(1, 90), crear_entrada(2, 2))
         )
 
-        self.assertNotIn("dormidas", contadores)
+        self.assertIsNone(resultado["dormida"])
 
     def test_sin_fechas_no_hay_aviso_ni_error(self):
-        contadores = {"contenido": 0}
+        resultado = procesar(feed_con(crear_entrada(1), crear_entrada(2)))
 
-        procesar(feed_con(crear_entrada(1), crear_entrada(2)), contadores)
-
-        self.assertNotIn("dormidas", contadores)
+        self.assertIsNone(resultado["dormida"])
+        self.assertIsNone(resultado["motivo"])
 
     def test_no_depende_de_dias(self):
         # Con --dias 7 no queda ninguna noticia, pero la fuente sí está viva.
-        contadores = {"contenido": 0}
+        resultado = procesar(feed_con(crear_entrada(1, 15)))
 
-        resultado = procesar(feed_con(crear_entrada(1, 15)), contadores)
+        self.assertEqual(resultado["noticias"], [])
+        self.assertIsNone(resultado["dormida"])
 
-        self.assertEqual(resultado[0], [])
-        self.assertNotIn("dormidas", contadores)
-
-    def test_sin_contadores_no_falla_y_no_cambia_el_retorno(self):
+    def test_el_resultado_es_un_diccionario_con_nombres_claros(self):
         resultado = procesar(feed_con(crear_entrada(1, 40)))
 
-        self.assertEqual(len(resultado), 6)
-        self.assertIsNone(resultado[5])
+        self.assertEqual(
+            set(resultado),
+            {
+                "noticias",
+                "sin_fecha",
+                "excluidas",
+                "ya_vistas",
+                "duplicadas",
+                "contenido",
+                "dormida",
+                "motivo",
+            },
+        )
+        self.assertIsNone(resultado["motivo"])
 
 
 class TestConstruirRadar(unittest.TestCase):

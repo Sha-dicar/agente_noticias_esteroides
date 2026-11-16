@@ -4,6 +4,7 @@ import calendar
 import html
 import ipaddress
 import re
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -30,9 +31,9 @@ MINIMO_CARACTERES_FRAGMENTO = 20
 MINIMO_PALABRAS_FRAGMENTO = 4
 
 _RE_DIMENSION = re.compile(r"^\s*(\d+)")
-_RE_ESPACIOS = re.compile(r"[ \t\f\v]+")
+RE_ESPACIOS = re.compile(r"[ \t\f\v]+")
 
-_ETIQUETAS_BLOQUE = {
+ETIQUETAS_BLOQUE = {
     "address",
     "article",
     "aside",
@@ -60,7 +61,7 @@ _ETIQUETAS_BLOQUE = {
     "ul",
 }
 
-_ETIQUETAS_IGNORADAS = {"script", "style"}
+ETIQUETAS_IGNORADAS = {"script", "style"}
 
 
 def descargar_feed(url):
@@ -179,14 +180,14 @@ class _LectorTextoHTML(HTMLParser):
 
     def handle_starttag(self, etiqueta, atributos):
         etiqueta = etiqueta.lower()
-        if etiqueta in _ETIQUETAS_IGNORADAS:
+        if etiqueta in ETIQUETAS_IGNORADAS:
             self._ignorar += 1
             return
         if self._ignorar:
             return
         if etiqueta == "br":
             self.partes.append("\n")
-        elif etiqueta in _ETIQUETAS_BLOQUE:
+        elif etiqueta in ETIQUETAS_BLOQUE:
             self.partes.append("\n\n")
 
     def handle_startendtag(self, etiqueta, atributos):
@@ -195,18 +196,18 @@ class _LectorTextoHTML(HTMLParser):
         etiqueta = etiqueta.lower()
         if etiqueta == "br":
             self.partes.append("\n")
-        elif etiqueta in _ETIQUETAS_BLOQUE:
+        elif etiqueta in ETIQUETAS_BLOQUE:
             self.partes.append("\n\n")
 
     def handle_endtag(self, etiqueta):
         etiqueta = etiqueta.lower()
-        if etiqueta in _ETIQUETAS_IGNORADAS:
+        if etiqueta in ETIQUETAS_IGNORADAS:
             if self._ignorar:
                 self._ignorar -= 1
             return
         if self._ignorar:
             return
-        if etiqueta in _ETIQUETAS_BLOQUE:
+        if etiqueta in ETIQUETAS_BLOQUE:
             self.partes.append("\n\n")
 
     def handle_data(self, datos):
@@ -225,7 +226,7 @@ def _normalizar_parrafos(texto):
     texto = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", texto)
 
     lineas = [
-        _RE_ESPACIOS.sub(" ", linea).strip()
+        RE_ESPACIOS.sub(" ", linea).strip()
         for linea in texto.split("\n")
     ]
 
@@ -308,12 +309,7 @@ def _candidatos_descripcion(entrada, limpiar):
         if isinstance(valor, str) and valor.strip():
             candidatos.append(valor)
 
-    for elemento in _como_lista(entrada.get("content")):
-        if not isinstance(elemento, dict):
-            continue
-        valor = elemento.get("value")
-        if isinstance(valor, str) and valor.strip():
-            candidatos.append(valor)
+    candidatos.extend(valores_contenido(entrada))
 
     limpios = []
     for bruto in candidatos:
@@ -450,7 +446,7 @@ def descripcion_para_noticia(entrada, limpiar, titulo=""):
     return _combinar_descripcion(utiles, titulo)
 
 
-def _como_lista(valor):
+def como_lista(valor):
     """Normaliza un campo de feedparser a una lista."""
     if isinstance(valor, list):
         return valor
@@ -459,7 +455,7 @@ def _como_lista(valor):
     return []
 
 
-def _es_elemento_imagen(elemento):
+def es_elemento_imagen(elemento):
     """Indica si un elemento multimedia declara explícitamente una imagen."""
     if not isinstance(elemento, dict):
         return False
@@ -468,7 +464,7 @@ def _es_elemento_imagen(elemento):
     return tipo.startswith("image/")
 
 
-def _url_imagen_valida(url):
+def url_imagen_valida(url):
     """Acepta solo URLs HTTPS absolutas con un dominio identificable.
 
     No se comprueba si la URL existe: no se hace ninguna petición de red.
@@ -513,7 +509,7 @@ def _url_imagen_valida(url):
     return False
 
 
-def _dimension_pequena(valor):
+def dimension_pequena(valor):
     """Indica si width o height es un número menor o igual que 2."""
     if valor is None:
         return False
@@ -525,11 +521,19 @@ def _dimension_pequena(valor):
 
 
 class _LectorImagenesHTML(HTMLParser):
-    """Recoge únicamente el atributo src de las etiquetas img."""
+    """Recoge las etiquetas img de un HTML y clasifica cada una.
+
+    Las imágenes aceptadas van a `urls`; el resto se cuenta según el motivo
+    del descarte, para que el diagnóstico use exactamente las mismas reglas
+    que el radar.
+    """
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.urls = []
+        self.descartadas_tamano = 0
+        self.descartadas_url = 0
+        self.descartadas_miniatura = 0
 
     def handle_starttag(self, etiqueta, atributos):
         self._procesar(etiqueta, atributos)
@@ -542,20 +546,43 @@ class _LectorImagenesHTML(HTMLParser):
             return
 
         datos = dict(atributos)
-        if _dimension_pequena(datos.get("width")) or _dimension_pequena(
+        if dimension_pequena(datos.get("width")) or dimension_pequena(
             datos.get("height")
         ):
+            self.descartadas_tamano += 1
             return
 
         url = datos.get("src")
-        if _url_imagen_valida(url):
-            self.urls.append(url.strip())
+        if not url_imagen_valida(url):
+            self.descartadas_url += 1
+            return
+
+        url = url.strip()
+        if _url_con_ancho_pequeno(url):
+            self.descartadas_miniatura += 1
+            return
+
+        self.urls.append(url)
 
 
-def _imagenes_html(texto):
-    """Devuelve las imágenes válidas de un bloque HTML."""
+def _resultado_html_vacio():
+    return {
+        "aceptadas": [],
+        "descartadas_tamano": 0,
+        "descartadas_url": 0,
+        "descartadas_miniatura": 0,
+    }
+
+
+def analizar_imagenes_html(texto):
+    """Analiza las imágenes de un bloque de HTML.
+
+    Devuelve las URLs aceptadas y cuántas se descartaron por tamaño
+    (width/height), por URL inválida y por miniatura declarada en la URL.
+    """
+    resultado = _resultado_html_vacio()
     if not isinstance(texto, str) or not texto.strip():
-        return []
+        return resultado
 
     lector = _LectorImagenesHTML()
     try:
@@ -564,10 +591,27 @@ def _imagenes_html(texto):
     except Exception:
         # Un HTML mal formado no debe interrumpir el resto de la noticia.
         pass
-    return lector.urls
+
+    resultado["aceptadas"] = lector.urls
+    resultado["descartadas_tamano"] = lector.descartadas_tamano
+    resultado["descartadas_url"] = lector.descartadas_url
+    resultado["descartadas_miniatura"] = lector.descartadas_miniatura
+    return resultado
 
 
-def _bloques_html(entrada):
+def valores_contenido(entrada):
+    """Devuelve los textos no vacíos de todos los elementos content."""
+    valores = []
+    for elemento in como_lista(entrada.get("content")):
+        if not isinstance(elemento, dict):
+            continue
+        valor = elemento.get("value")
+        if isinstance(valor, str) and valor.strip():
+            valores.append(valor)
+    return valores
+
+
+def bloques_html(entrada):
     """Devuelve los textos HTML donde pueden aparecer etiquetas img."""
     bloques = []
     for campo in ("description", "summary"):
@@ -575,14 +619,68 @@ def _bloques_html(entrada):
         if isinstance(valor, str) and valor.strip():
             bloques.append(valor)
 
-    for elemento in _como_lista(entrada.get("content")):
-        if not isinstance(elemento, dict):
-            continue
-        valor = elemento.get("value")
-        if isinstance(valor, str) and valor.strip():
-            bloques.append(valor)
-
+    bloques.extend(valores_contenido(entrada))
     return bloques
+
+
+def analizar_imagenes_bloques(entrada):
+    """Analiza las imágenes HTML de una entrada, bloque a bloque."""
+    resultado = _resultado_html_vacio()
+    for bloque in bloques_html(entrada):
+        parcial = analizar_imagenes_html(bloque)
+        resultado["aceptadas"].extend(parcial["aceptadas"])
+        for clave in (
+            "descartadas_tamano",
+            "descartadas_url",
+            "descartadas_miniatura",
+        ):
+            resultado[clave] += parcial[clave]
+    return resultado
+
+
+def analizar_imagenes_campos(entrada):
+    """Clasifica las imágenes de los campos multimedia del feed.
+
+    Devuelve las URLs aceptadas de cada campo (sin quitar repetidas entre
+    campos) y cuántas se descartaron por URL inválida o por miniatura.
+    """
+    resultado = {
+        "media_thumbnail": [],
+        "media_content": [],
+        "enclosures": [],
+        "urls_invalidas": 0,
+        "miniaturas": 0,
+    }
+
+    def clasificar(campo, url):
+        if not url_imagen_valida(url):
+            resultado["urls_invalidas"] += 1
+            return
+        limpia = url.strip()
+        if _url_con_ancho_pequeno(limpia):
+            resultado["miniaturas"] += 1
+            return
+        resultado[campo].append(limpia)
+
+    for elemento in como_lista(entrada.get("media_thumbnail")):
+        if isinstance(elemento, dict):
+            clasificar(
+                "media_thumbnail", elemento.get("url") or elemento.get("href")
+            )
+
+    for elemento in como_lista(entrada.get("media_content")):
+        if es_elemento_imagen(elemento):
+            clasificar(
+                "media_content", elemento.get("url") or elemento.get("href")
+            )
+
+    for elemento in como_lista(entrada.get("enclosures")):
+        if es_elemento_imagen(elemento):
+            clasificar(
+                "enclosures", elemento.get("href") or elemento.get("url")
+            )
+
+    return resultado
 
 
 # Una foto de menos de este ancho se ve mal en Telegram, así que no se usa.
@@ -625,37 +723,22 @@ def extraer_imagenes(entrada):
     descartan las imágenes cuya URL indica un ancho pequeño.
     """
     urls = []
-    vistas = set()
-
     if not isinstance(entrada, dict):
         return urls
 
-    def agregar(url):
-        if not _url_imagen_valida(url):
-            return
-        limpia = url.strip()
-        if _url_con_ancho_pequeno(limpia):
-            return
-        if limpia in vistas:
-            return
-        vistas.add(limpia)
-        urls.append(limpia)
+    campos = analizar_imagenes_campos(entrada)
+    candidatas = (
+        campos["media_thumbnail"]
+        + campos["media_content"]
+        + campos["enclosures"]
+        + analizar_imagenes_bloques(entrada)["aceptadas"]
+    )
 
-    for elemento in _como_lista(entrada.get("media_thumbnail")):
-        if isinstance(elemento, dict):
-            agregar(elemento.get("url") or elemento.get("href"))
-
-    for elemento in _como_lista(entrada.get("media_content")):
-        if _es_elemento_imagen(elemento):
-            agregar(elemento.get("url") or elemento.get("href"))
-
-    for elemento in _como_lista(entrada.get("enclosures")):
-        if _es_elemento_imagen(elemento):
-            agregar(elemento.get("href") or elemento.get("url"))
-
-    for bloque in _bloques_html(entrada):
-        for url in _imagenes_html(bloque):
-            agregar(url)
+    vistas = set()
+    for url in candidatas:
+        if url not in vistas:
+            vistas.add(url)
+            urls.append(url)
 
     return urls
 
@@ -669,8 +752,8 @@ SIN_ENLACE = "(sin enlace)"
 def normalizar_entrada(entrada, fuente, categoria, tipo, idioma, limpiar):
     """Convierte una entrada de feedparser en una noticia normalizada.
 
-    Guardamos también las fechas crudas de feedparser para poder reutilizar
-    filtrar_por_antigüedad() de noticias.py sin modificarla.
+    La fecha de publicación queda solo como timestamp UTC en "fecha" (None si
+    la entrada no trae una fecha válida).
     """
     imagenes = extraer_imagenes(entrada)
     titulo = (
@@ -689,9 +772,39 @@ def normalizar_entrada(entrada, fuente, categoria, tipo, idioma, limpiar):
         "imagen": imagenes[0] if imagenes else None,
         "tipo": tipo,
         "idioma": idioma,
-        "published_parsed": entrada.get("published_parsed"),
-        "updated_parsed": entrada.get("updated_parsed"),
     }
+
+
+NOMBRE_GOOGLE_NEWS = "Google News"
+
+
+def normalizar_entrada_google_news(entrada, categoria, tipo, idioma, limpiar):
+    """Normaliza una entrada de Google News RSS.
+
+    Google News añade " - Medio" al final del título, indica el medio real en
+    el campo `source` y su descripción solo repite título y medio. Por eso:
+    - la fuente es el medio real (o "Google News" si falta);
+    - se quita del título el sufijo exacto " - Medio", para que una misma
+      noticia coincida con la de un feed directo al comparar títulos;
+    - la descripción queda vacía.
+    """
+    origen = entrada.get("source")
+    medio = ""
+    if isinstance(origen, dict):
+        medio = " ".join(html.unescape(origen.get("title") or "").split())
+
+    noticia = normalizar_entrada(
+        entrada, medio or NOMBRE_GOOGLE_NEWS, categoria, tipo, idioma, limpiar
+    )
+
+    sufijo = f" - {medio}"
+    if medio and noticia["titulo"].endswith(sufijo):
+        titulo = noticia["titulo"][: -len(sufijo)].rstrip()
+        if titulo:
+            noticia["titulo"] = titulo
+
+    noticia["descripcion"] = ""
+    return noticia
 
 
 def clave_enlace(url):
@@ -737,3 +850,51 @@ def clave_titulo(titulo):
 
     clave = " ".join(titulo.lower().split())
     return clave or None
+
+
+# Una palabra del título solo cuenta para detectar "la misma historia" si tiene
+# al menos esta longitud (ya sin la 's' final): así quedan fuera casi todas las
+# palabras corrientes y se conservan nombres propios y términos concretos.
+LONGITUD_MINIMA_PALABRA_CLAVE = 6
+
+# Palabras largas pero poco informativas: conectores y términos de competición
+# que aparecen en historias distintas ("Nations League", "Premier League").
+_PALABRAS_VACIAS = frozenset(
+    {
+        # español
+        "aunque", "contra", "cuando", "despues", "donde", "durante",
+        "mientras", "porque", "tambien",
+        # inglés
+        "against", "because", "before", "between", "during", "should",
+        "through", "which", "would",
+        # competiciones
+        "champion", "league", "nation", "premier",
+    }
+)
+
+
+def palabras_clave(titulo):
+    """Devuelve las palabras distintivas de un título, como conjunto.
+
+    Se pasan a minúsculas y sin tildes, se queda solo con letras y números, se
+    recorta la 's' final (plural) y se descartan las palabras cortas, las solo
+    numéricas y las de _PALABRAS_VACIAS.
+    """
+    if not isinstance(titulo, str):
+        return frozenset()
+
+    texto = unicodedata.normalize("NFKD", titulo.lower())
+    texto = "".join(c for c in texto if not unicodedata.combining(c))
+
+    palabras = set()
+    for palabra in re.findall(r"[a-z0-9]+", texto):
+        if len(palabra) > 4 and palabra.endswith("s"):
+            palabra = palabra[:-1]
+        if (
+            len(palabra) < LONGITUD_MINIMA_PALABRA_CLAVE
+            or palabra.isdigit()
+            or palabra in _PALABRAS_VACIAS
+        ):
+            continue
+        palabras.add(palabra)
+    return frozenset(palabras)

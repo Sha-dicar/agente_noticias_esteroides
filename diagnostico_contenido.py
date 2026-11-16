@@ -7,50 +7,31 @@ información traen: imágenes, campos de descripción y longitudes de texto.
 
 import argparse
 import html
-import ipaddress
-import re
 import statistics
 import time
-import urllib.parse
 from html.parser import HTMLParser
 
 import fuentes
 import noticias
 
 
-# Etiquetas HTML que separan bloques de texto. Al limpiar, las convertimos en
-# saltos de línea para no perder la estructura de párrafos.
-ETIQUETAS_BLOQUE = {
-    "address",
-    "article",
-    "aside",
-    "blockquote",
-    "div",
-    "footer",
-    "h1",
-    "h2",
-    "h3",
-    "h4",
-    "h5",
-    "h6",
-    "header",
-    "li",
-    "main",
-    "nav",
-    "ol",
-    "p",
-    "pre",
-    "section",
-    "table",
-    "td",
-    "th",
-    "tr",
-    "ul",
-}
+# Todo lo relacionado con imágenes y con la lectura de los campos del feed vive
+# en fuentes.py, para que el diagnóstico use exactamente las mismas reglas que
+# el radar. Estos nombres son referencias, no copias.
+ETIQUETAS_BLOQUE = fuentes.ETIQUETAS_BLOQUE
+ETIQUETAS_IGNORADAS = fuentes.ETIQUETAS_IGNORADAS
+RE_ESPACIOS = fuentes.RE_ESPACIOS
 
-ETIQUETAS_IGNORADAS = {"script", "style"}
-RE_ESPACIOS = re.compile(r"[ \t\f\v]+")
-RE_DIMENSION = re.compile(r"^\s*(\d+)")
+url_https_valida = fuentes.url_imagen_valida
+dimension_pequena = fuentes.dimension_pequena
+como_lista = fuentes.como_lista
+es_elemento_imagen = fuentes.es_elemento_imagen
+valores_contenido = fuentes.valores_contenido
+bloques_html = fuentes.bloques_html
+imagenes_de_campos = fuentes.analizar_imagenes_campos
+imagenes_html = fuentes.analizar_imagenes_html
+analizar_html = fuentes.analizar_imagenes_bloques
+imagenes_extraidas = fuentes.extraer_imagenes
 
 
 def porcentaje(parte, total):
@@ -65,182 +46,6 @@ def formato_mediana(valor):
     if valor is None:
         return "-"
     return f"{valor:.0f}"
-
-
-def url_https_valida(url):
-    """Comprueba el formato con las mismas reglas que usa el radar.
-
-    Solo acepta HTTPS con un dominio identificable. No se comprueba si la URL
-    existe: no se descarga nada.
-    """
-    if not isinstance(url, str):
-        return False
-
-    url = url.strip()
-    if not url or "\\" in url:
-        return False
-    if any(
-        caracter.isspace() or ord(caracter) < 32 or ord(caracter) == 127
-        for caracter in url
-    ):
-        return False
-
-    try:
-        partes = urllib.parse.urlsplit(url)
-        _ = partes.port
-    except ValueError:
-        return False
-
-    if partes.scheme.lower() != "https":
-        return False
-
-    host = partes.hostname
-    if not host:
-        return False
-
-    host = host.lower().rstrip(".")
-    if not host or "." not in host:
-        return False
-    if host == "localhost" or host.endswith(".localhost"):
-        return False
-
-    try:
-        ipaddress.ip_address(host)
-    except ValueError:
-        return True
-    return False
-
-
-def dimension_pequena(valor):
-    """Indica si width o height es un número menor o igual que 2."""
-    if valor is None:
-        return False
-    coincidencia = RE_DIMENSION.match(str(valor))
-    if not coincidencia:
-        return False
-    return int(coincidencia.group(1)) <= 2
-
-
-def como_lista(valor):
-    """Normaliza un campo de feedparser a lista."""
-    if isinstance(valor, list):
-        return valor
-    if isinstance(valor, dict):
-        return [valor]
-    return []
-
-
-def es_elemento_imagen(elemento):
-    """Comprueba que un elemento multimedia sea una imagen para el radar.
-
-    El proyecto solo acepta elementos cuyo ``type`` empieza por ``image/``.
-    Un ``medium=image`` sin ese tipo no se considera imagen.
-    """
-    if not isinstance(elemento, dict):
-        return False
-
-    tipo = str(elemento.get("type") or "").strip().lower()
-    return tipo.startswith("image/")
-
-
-def imagenes_de_campos(entrada):
-    """Devuelve las URLs de imagen del feed, separadas por campo.
-
-    media_content y enclosures se filtran por tipo de imagen. Las URLs
-    inválidas se cuentan aparte para no confundirlas con imágenes utilizables.
-    """
-    resultado = {
-        "media_thumbnail": [],
-        "media_content": [],
-        "enclosures": [],
-        "urls_invalidas": 0,
-    }
-
-    for elemento in como_lista(entrada.get("media_thumbnail")):
-        if not isinstance(elemento, dict):
-            continue
-        url = elemento.get("url") or elemento.get("href")
-        if url_https_valida(url):
-            resultado["media_thumbnail"].append(url.strip())
-        else:
-            resultado["urls_invalidas"] += 1
-
-    for elemento in como_lista(entrada.get("media_content")):
-        if not es_elemento_imagen(elemento):
-            continue
-        url = elemento.get("url") or elemento.get("href")
-        if url_https_valida(url):
-            resultado["media_content"].append(url.strip())
-        else:
-            resultado["urls_invalidas"] += 1
-
-    for elemento in como_lista(entrada.get("enclosures")):
-        if not es_elemento_imagen(elemento):
-            continue
-        url = elemento.get("href") or elemento.get("url")
-        if url_https_valida(url):
-            resultado["enclosures"].append(url.strip())
-        else:
-            resultado["urls_invalidas"] += 1
-
-    return resultado
-
-
-class LectorImagenesHTML(HTMLParser):
-    """Recoge las etiquetas img de un HTML y las clasifica."""
-
-    def __init__(self):
-        super().__init__(convert_charrefs=True)
-        self.aceptadas = []
-        self.descartadas_tamano = 0
-        self.descartadas_url = 0
-
-    def handle_starttag(self, etiqueta, atributos):
-        self._procesar(etiqueta, atributos)
-
-    def handle_startendtag(self, etiqueta, atributos):
-        self._procesar(etiqueta, atributos)
-
-    def _procesar(self, etiqueta, atributos):
-        if etiqueta.lower() != "img":
-            return
-
-        datos = dict(atributos)
-        if dimension_pequena(datos.get("width")) or dimension_pequena(
-            datos.get("height")
-        ):
-            self.descartadas_tamano += 1
-            return
-
-        url = (datos.get("src") or "").strip()
-        if url_https_valida(url):
-            self.aceptadas.append(url)
-        else:
-            self.descartadas_url += 1
-
-
-def imagenes_html(texto):
-    """Analiza las imágenes de un bloque de HTML."""
-    resultado = {
-        "aceptadas": [],
-        "descartadas_tamano": 0,
-        "descartadas_url": 0,
-    }
-    if not isinstance(texto, str) or not texto.strip():
-        return resultado
-
-    lector = LectorImagenesHTML()
-    try:
-        lector.feed(texto)
-        lector.close()
-    except Exception:
-        # Si un HTML está mal formado, nos quedamos con lo leído hasta ahora.
-        pass
-
-    resultado["aceptadas"] = lector.aceptadas
-    resultado["descartadas_tamano"] = lector.descartadas_tamano
-    resultado["descartadas_url"] = lector.descartadas_url
-    return resultado
 
 
 class LimpiadorParrafos(HTMLParser):
@@ -314,61 +119,6 @@ def limpiar_con_parrafos(texto):
         salida.pop()
 
     return "\n".join(salida).strip()
-
-
-def valores_contenido(entrada):
-    """Devuelve los textos no vacíos de todos los elementos content."""
-    valores = []
-    for elemento in como_lista(entrada.get("content")):
-        if not isinstance(elemento, dict):
-            continue
-        valor = elemento.get("value")
-        if isinstance(valor, str) and valor.strip():
-            valores.append(valor)
-    return valores
-
-
-def bloques_html(entrada):
-    """Devuelve los bloques donde el radar busca imágenes HTML."""
-    bloques = []
-    for campo in ("description", "summary"):
-        valor = entrada.get(campo)
-        if isinstance(valor, str) and valor.strip():
-            bloques.append(valor)
-    bloques.extend(valores_contenido(entrada))
-    return bloques
-
-
-def analizar_html(entrada):
-    """Analiza las imágenes HTML bloque a bloque, como hace el radar."""
-    resultado = {
-        "aceptadas": [],
-        "descartadas_tamano": 0,
-        "descartadas_url": 0,
-    }
-    for bloque in bloques_html(entrada):
-        parcial = imagenes_html(bloque)
-        resultado["aceptadas"].extend(parcial["aceptadas"])
-        resultado["descartadas_tamano"] += parcial["descartadas_tamano"]
-        resultado["descartadas_url"] += parcial["descartadas_url"]
-    return resultado
-
-
-def imagenes_extraidas(entrada):
-    """Devuelve las URLs de imagen en el mismo orden que el radar."""
-    campos = imagenes_de_campos(entrada)
-    urls = []
-    for clave in ("media_thumbnail", "media_content", "enclosures"):
-        urls.extend(campos[clave])
-    urls.extend(analizar_html(entrada)["aceptadas"])
-
-    unicas = []
-    vistas = set()
-    for url in urls:
-        if url not in vistas:
-            vistas.add(url)
-            unicas.append(url)
-    return unicas
 
 
 def candidatos_descripcion(entrada):
@@ -531,6 +281,7 @@ def analizar_fuente(categoria, titulo_categoria, fuente):
         "descartadas_tamano": 0,
         "descartadas_url": 0,
         "urls_feed_invalidas": 0,
+        "miniaturas": 0,
     }
     clasificacion = {"feed": 0, "solo_html": 0, "sin_imagen": 0}
     longitudes = {
@@ -568,6 +319,11 @@ def analizar_fuente(categoria, titulo_categoria, fuente):
         imagenes["descartadas_tamano"] += datos["html"]["descartadas_tamano"]
         imagenes["descartadas_url"] += datos["html"]["descartadas_url"]
         imagenes["urls_feed_invalidas"] += datos["imagenes"]["urls_invalidas"]
+        # Miniaturas descartadas por la URL, en el feed y en el HTML.
+        imagenes["miniaturas"] += (
+            datos["imagenes"]["miniaturas"]
+            + datos["html"]["descartadas_miniatura"]
+        )
 
         clasificacion[datos["clasificacion"]] += 1
         if ejemplo is None and datos["ejemplo"]:
@@ -655,7 +411,8 @@ def mostrar_fuente(resultado):
         "  Descartadas: "
         f"URLs de feed inválidas {imagenes['urls_feed_invalidas']}, "
         f"HTML por tamaño {imagenes['descartadas_tamano']}, "
-        f"HTML por URL {imagenes['descartadas_url']}"
+        f"HTML por URL {imagenes['descartadas_url']}, "
+        f"miniaturas por URL {imagenes['miniaturas']}"
     )
     print(
         "  Descripción (mediana de caracteres): "

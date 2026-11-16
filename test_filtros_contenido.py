@@ -27,7 +27,6 @@ def crear_noticia(
 
 def crear_noticia_integracion(titulo, enlace, categoria="actualidad_finanzas"):
     """Crea una noticia normalizada como la que devuelve fuentes.py."""
-    ahora = time.gmtime()
     return {
         "titulo": titulo,
         "enlace": enlace,
@@ -38,8 +37,6 @@ def crear_noticia_integracion(titulo, enlace, categoria="actualidad_finanzas"):
         "imagen": None,
         "tipo": "actualidad",
         "idioma": "es",
-        "published_parsed": ahora,
-        "updated_parsed": None,
     }
 
 
@@ -327,7 +324,6 @@ class TestIntegracionFiltrosContenido(unittest.TestCase):
             "idioma": "es",
         }
         feed = SimpleNamespace(entries=[object() for _ in noticias_feed])
-        contadores = {"contenido": 0}
 
         with mock.patch(
             "noticias.fuentes.descargar_feed",
@@ -343,13 +339,12 @@ class TestIntegracionFiltrosContenido(unittest.TestCase):
                 3,
                 noticias.limpiar_descripcion,
                 None,
-                contadores,
             )
 
-        titulos = [noticia["titulo"] for noticia in resultado[0]]
+        titulos = [noticia["titulo"] for noticia in resultado["noticias"]]
         self.assertEqual(len(titulos), 3)
         self.assertNotIn("Lidl agota su freidora", titulos)
-        self.assertEqual(contadores["contenido"], 1)
+        self.assertEqual(resultado["contenido"], 1)
 
     def test_descarte_ocurre_antes_del_historial(self):
         noticias_feed = [
@@ -391,7 +386,7 @@ class TestIntegracionFiltrosContenido(unittest.TestCase):
                 {"version": 1, "noticias": []},
             )
 
-        self.assertEqual(len(resultado[0]), 1)
+        self.assertEqual(len(resultado["noticias"]), 1)
         self.assertEqual(esta_vista.call_count, 1)
 
     def test_mostrar_radar_informa_de_descartes_por_contenido(self):

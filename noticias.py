@@ -1,14 +1,13 @@
 """Agente personal de noticias: radar por categorías y búsqueda por temas."""
 
 import argparse
-import calendar
 import json
 import re
 import sys
 import textwrap
 import time
 import urllib.parse
-from datetime import datetime
+from datetime import datetime, timezone
 
 import formato_telegram
 import fuentes
@@ -28,6 +27,51 @@ def construir_url(tema):
         "https://news.google.com/rss/search?"
         f"q={tema_codificado}&hl=es&gl=ES&ceid=ES:es"
     )
+
+
+# Temas del radar: cada categoría con "temas" añade una fuente más (Google News
+# RSS con todos sus temas unidos por OR). Sus noticias no ocupan huecos de los
+# feeds directos: se añaden aparte, hasta "temas_max" por categoría.
+TEMAS_MAX_POR_DEFECTO = 2
+CANDIDATAS_TEMAS = 10
+NOMBRE_FUENTE_TEMAS = "Google News (temas)"
+
+# Si Google News responde 429 (demasiadas peticiones), se espera esto y se
+# reintenta una sola vez; si vuelve a fallar, es un aviso como cualquier fuente.
+ESPERA_REINTENTO_429 = 10
+
+
+def _motivo_es_limite_de_peticiones(motivo):
+    """Indica si el motivo de fallo de una fuente es un HTTP 429."""
+    return isinstance(motivo, str) and motivo.startswith("HTTP 429")
+
+
+def construir_consulta_temas(temas):
+    """Une los temas con OR y entre comillas: "Real Madrid" OR "LaLiga"."""
+    consultas = []
+    for tema in temas:
+        limpio = " ".join(tema.replace('"', " ").split())
+        if limpio:
+            consultas.append(f'"{limpio}"')
+    return " OR ".join(consultas)
+
+
+def fuente_de_temas(categoria):
+    """Devuelve la fuente de Google News de una categoría, o None sin temas."""
+    consulta = construir_consulta_temas(categoria.get("temas") or [])
+    if not consulta:
+        return None
+
+    return {
+        "nombre": NOMBRE_FUENTE_TEMAS,
+        "url": construir_url(consulta),
+        "idioma": "es",
+        "tipo": "actualidad",
+        # Se piden más candidatas de las que se mostrarán: algunas serán
+        # duplicados de los feeds directos y se descartarán después.
+        "max": CANDIDATAS_TEMAS,
+        "google_news": True,
+    }
 
 
 def obtener_noticias(url, tema):
@@ -51,20 +95,23 @@ def limpiar_descripcion(texto):
     return fuentes.limpiar_texto_con_parrafos(texto)
 
 
-def filtrar_por_antigüedad(noticias, dias):
-    """Devuelve solo las noticias publicadas en los últimos `dias`.
+def filtrar_por_antigüedad(elementos, dias, obtener_fecha=None):
+    """Devuelve solo los elementos publicados en los últimos `dias`.
 
-    feedparser entrega la fecha como struct_time en UTC, por eso usamos
-    calendar.timegm: time.mktime la interpretaría como hora local.
+    Por defecto se leen noticias normalizadas del radar, cuya "fecha" es un
+    timestamp UTC (o None si no tiene fecha válida; esas se descartan). El modo
+    temas trabaja con entradas crudas de feedparser y pasa `obtener_fecha`
+    (fuentes.fecha_utc) para calcular ese timestamp.
     """
+    if obtener_fecha is None:
+        obtener_fecha = lambda noticia: noticia["fecha"]
+
     limite = time.time() - dias * 86400
     recientes = []
-    for noticia in noticias:
-        fecha = noticia.get("published_parsed") or noticia.get("updated_parsed")
-        if not fecha:
-            continue
-        if calendar.timegm(fecha) >= limite:
-            recientes.append(noticia)
+    for elemento in elementos:
+        fecha = obtener_fecha(elemento)
+        if fecha is not None and fecha >= limite:
+            recientes.append(elemento)
     return recientes
 
 
@@ -108,7 +155,9 @@ def procesar_tema(tema, dias, maximo, max_descripcion):
 
     url = construir_url(tema)
     noticias = obtener_noticias(url, tema)
-    noticias = filtrar_por_antigüedad(noticias, dias)
+    noticias = filtrar_por_antigüedad(
+        noticias, dias, obtener_fecha=fuentes.fecha_utc
+    )
 
     if not noticias:
         print(f"[{tema}] No hay noticias de los últimos {dias} días.")
@@ -237,6 +286,19 @@ def validar_config(datos, ruta):
                 print(
                     f"En '{ruta}', la categoría '{categoria_id}' debe tener "
                     '"max" como un entero mayor que cero.'
+                )
+                return None
+
+        if "temas_max" in categoria:
+            maximo_temas = categoria["temas_max"]
+            if (
+                isinstance(maximo_temas, bool)
+                or not isinstance(maximo_temas, int)
+                or maximo_temas <= 0
+            ):
+                print(
+                    f"En '{ruta}', la categoría '{categoria_id}' debe tener "
+                    '"temas_max" como un entero mayor que cero.'
                 )
                 return None
 
@@ -432,20 +494,127 @@ def quitar_duplicadas(noticias, enlaces_vistos, titulos_vistos):
     return unicas
 
 
-def repartir_por_turnos(listas_fuente, maximo, enlaces_vistos, titulos_vistos):
-    """Elige noticias por turnos entre fuentes y devuelve (elegidas, duplicadas).
+# Dos noticias de medios distintos cuentan como "la misma historia" si sus
+# titulares comparten al menos estas palabras distintivas (ver
+# fuentes.palabras_clave) y se publicaron con menos de estas horas de
+# diferencia. Es un método sencillo y deliberadamente generoso: puede agrupar
+# noticias parecidas pero distintas, a cambio de no repetir sagas.
+PALABRAS_MISMA_HISTORIA = 2
+HORAS_MISMA_HISTORIA = 48
+
+
+def _medio(enlace, fuente):
+    """Identifica el medio por el host del enlace (sin 'www.'); si no hay
+    enlace usable, por el nombre de la fuente."""
+    try:
+        host = urllib.parse.urlsplit(enlace or "").hostname or ""
+    except ValueError:
+        host = ""
+    host = host.lower()
+    if host.startswith("www."):
+        host = host[4:]
+    return host or (fuente or "")
+
+
+def misma_historia(titulo_a, medio_a, titulo_b, medio_b):
+    """Indica si dos titulares de medios distintos cuentan la misma historia.
+
+    Dos noticias del mismo medio nunca se consideran la misma historia: un
+    medio puede publicar varias piezas sobre un mismo tema.
+    """
+    if medio_a and medio_a == medio_b:
+        return False
+
+    comunes = fuentes.palabras_clave(titulo_a) & fuentes.palabras_clave(titulo_b)
+    return len(comunes) >= PALABRAS_MISMA_HISTORIA
+
+
+def _misma_historia_noticias(noticia, otra):
+    """Compara dos noticias del radar: titular, medio y cercanía en el tiempo."""
+    if abs(noticia["fecha"] - otra["fecha"]) > HORAS_MISMA_HISTORIA * 3600:
+        return False
+    return misma_historia(
+        noticia["titulo"],
+        _medio(noticia["enlace"], noticia["fuente"]),
+        otra["titulo"],
+        _medio(otra["enlace"], otra["fuente"]),
+    )
+
+
+def historia_ya_entregada(noticia, registro):
+    """Indica si el historial ya contiene la misma historia en su categoría.
+
+    Solo se miran las entradas vistas en las últimas HORAS_MISMA_HISTORIA horas.
+    Sin esto, la noticia descartada por repetir la historia de otra volvería a
+    salir en la ejecución siguiente, cuando la otra ya figura como vista.
+    """
+    if not registro:
+        return False
+
+    limite = time.time() - HORAS_MISMA_HISTORIA * 3600
+    medio = _medio(noticia["enlace"], noticia["fuente"])
+
+    for entrada in registro["noticias"]:
+        if (
+            not isinstance(entrada, dict)
+            or entrada.get("categoria") != noticia.get("categoria")
+        ):
+            continue
+        try:
+            visto = datetime.fromisoformat(entrada["visto"])
+            if visto.tzinfo is None:
+                visto = visto.replace(tzinfo=timezone.utc)
+            if visto.timestamp() < limite:
+                continue
+        except (KeyError, TypeError, ValueError):
+            continue
+
+        if misma_historia(
+            noticia["titulo"],
+            medio,
+            entrada.get("titulo") or "",
+            _medio(entrada.get("clave_enlace"), entrada.get("fuente")),
+        ):
+            return True
+
+    return False
+
+
+def repartir_por_turnos(
+    listas_fuente, maximo, enlaces_vistos, titulos_vistos, previas=None
+):
+    """Elige noticias por turnos entre fuentes.
+
+    Devuelve (elegidas, duplicadas, misma_historia): las noticias elegidas, las
+    descartadas por repetir enlace o título y las descartadas por contar la
+    misma historia que otra ya elegida de la categoría.
 
     Cada lista ya viene filtrada por fecha, ordenada, sin duplicados internos
     y recortada a --max-fuente. Las fuentes se ordenan por la fecha de su
     noticia más reciente.
+
+    `previas` son noticias ya elegidas antes en la misma categoría (por
+    ejemplo, las de los feeds directos cuando se reparten las de los temas):
+    no se devuelven ni cuentan para `maximo`, pero sí se comparan para no
+    repetirlas.
     """
     listas = [lista for lista in listas_fuente if lista]
     listas.sort(key=lambda lista: lista[0]["fecha"], reverse=True)
 
+    previas = list(previas or [])
     elegidas = []
     duplicadas = 0
-    enlaces_elegidos = set()
-    titulos_elegidos = set()
+    misma_historia_repetida = 0
+    enlaces_elegidos = {
+        clave
+        for clave in (fuentes.clave_enlace(p["enlace"]) for p in previas)
+        if clave is not None
+    }
+    titulos_elegidos = {
+        clave
+        for clave in (fuentes.clave_titulo(p["titulo"]) for p in previas)
+        if clave is not None
+    }
     turno = 0
 
     while len(elegidas) < maximo:
@@ -465,6 +634,13 @@ def repartir_por_turnos(listas_fuente, maximo, enlaces_vistos, titulos_vistos):
                 duplicadas += 1
                 continue
 
+            if any(
+                _misma_historia_noticias(noticia, otra)
+                for otra in previas + elegidas
+            ):
+                misma_historia_repetida += 1
+                continue
+
             if enlace is not None:
                 enlaces_elegidos.add(enlace)
             if titulo is not None:
@@ -478,7 +654,7 @@ def repartir_por_turnos(listas_fuente, maximo, enlaces_vistos, titulos_vistos):
         turno += 1
 
     elegidas.sort(key=lambda noticia: noticia["fecha"], reverse=True)
-    return elegidas, duplicadas
+    return elegidas, duplicadas, misma_historia_repetida
 
 
 def hace_cuanto(fecha):
@@ -615,52 +791,75 @@ def motivo_descarte_contenido(noticia):
 DIAS_FUENTE_DORMIDA = 30
 
 
-def procesar_fuente(
-    fuente, categoria, dias, maximo, limpiar, registro, contadores=None
-):
-    """Descarga una fuente y devuelve (noticias, sin_fecha, excluidas,
-    ya_vistas, duplicadas, motivo).
+def procesar_fuente(fuente, categoria, dias, maximo, limpiar, registro):
+    """Descarga una fuente y devuelve un diccionario con el resultado.
 
-    Si se pasa `contadores`, se acumula en `contadores["contenido"]` el número
-    de noticias descartadas por los filtros de contenido y, en
-    `contadores["dormidas"]`, la fuente si su entrada más reciente supera
-    DIAS_FUENTE_DORMIDA días. Así el retorno de la función no cambia y la
-    integración sigue siendo sencilla.
+    Claves:
+    - "noticias": las noticias elegidas de la fuente, ya recortadas.
+    - "sin_fecha", "excluidas", "ya_vistas", "duplicadas" y "contenido":
+      cuántas se omitieron por cada motivo ("contenido" son las descartadas
+      por los filtros de contenido).
+    - "dormida": None, o {"fuente", "dias"} si la entrada más reciente supera
+      DIAS_FUENTE_DORMIDA días.
+    - "motivo": None si la fuente se procesó bien, o el texto del fallo.
     """
+    resultado = {
+        "noticias": [],
+        "sin_fecha": 0,
+        "excluidas": 0,
+        "ya_vistas": 0,
+        "duplicadas": 0,
+        "contenido": 0,
+        "dormida": None,
+        "motivo": None,
+    }
+
     feed, motivo = fuentes.descargar_feed(fuente["url"])
     if feed is None:
-        return [], 0, 0, 0, 0, motivo
+        resultado["motivo"] = motivo
+        return resultado
 
-    noticias = [
-        fuentes.normalizar_entrada(
-            entrada,
-            fuente["nombre"],
-            categoria,
-            fuente["tipo"],
-            fuente["idioma"],
-            limpiar,
-        )
-        for entrada in feed.entries
-    ]
+    if fuente.get("google_news"):
+        noticias = [
+            fuentes.normalizar_entrada_google_news(
+                entrada, categoria, fuente["tipo"], fuente["idioma"], limpiar
+            )
+            for entrada in feed.entries
+        ]
+    else:
+        noticias = [
+            fuentes.normalizar_entrada(
+                entrada,
+                fuente["nombre"],
+                categoria,
+                fuente["tipo"],
+                fuente["idioma"],
+                limpiar,
+            )
+            for entrada in feed.entries
+        ]
     for noticia in noticias:
         noticia["descripcion"] = limpiar_descripcion_noticia(
             fuentes.limpiar_texto(noticia["titulo"]),
             noticia["descripcion"],
             noticia["fuente"],
         )
-    sin_fecha = sum(1 for noticia in noticias if noticia["fecha"] is None)
+    resultado["sin_fecha"] = sum(
+        1 for noticia in noticias if noticia["fecha"] is None
+    )
 
     # Se mira la entrada más reciente antes de filtrar por --dias, para saber
     # si la fuente sigue publicando. Sin ninguna fecha válida no se puede saber.
     fechas = [
         noticia["fecha"] for noticia in noticias if noticia["fecha"] is not None
     ]
-    if contadores is not None and fechas:
+    if fechas:
         segundos = time.time() - max(fechas)
         if segundos > DIAS_FUENTE_DORMIDA * 86400:
-            contadores.setdefault("dormidas", []).append(
-                {"fuente": fuente["nombre"], "dias": int(segundos // 86400)}
-            )
+            resultado["dormida"] = {
+                "fuente": fuente["nombre"],
+                "dias": int(segundos // 86400),
+            }
 
     noticias = filtrar_por_antigüedad(noticias, dias)
 
@@ -673,10 +872,7 @@ def procesar_fuente(
         for noticia in noticias
         if motivo_descarte_contenido(noticia) is None
     ]
-    if contadores is not None:
-        contadores["contenido"] = contadores.get("contenido", 0) + (
-            total_antes - len(noticias)
-        )
+    resultado["contenido"] = total_antes - len(noticias)
 
     # Orden: contenido, excluidas, ya vistas, orden, duplicados y recorte.
     excluir = fuente.get("excluir")
@@ -684,44 +880,44 @@ def procesar_fuente(
     noticias = [
         noticia for noticia in noticias if not esta_excluida(noticia, excluir)
     ]
-    excluidas = total_antes - len(noticias)
+    resultado["excluidas"] = total_antes - len(noticias)
 
-    ya_vistas = 0
     if registro is not None:
         total_antes = len(noticias)
         noticias = [
             noticia
             for noticia in noticias
             if not historial.esta_vista(noticia, registro)
+            and not historia_ya_entregada(noticia, registro)
         ]
-        ya_vistas = total_antes - len(noticias)
+        resultado["ya_vistas"] = total_antes - len(noticias)
 
     noticias.sort(key=lambda noticia: noticia["fecha"], reverse=True)
 
     total_antes = len(noticias)
     noticias = quitar_duplicadas(noticias, set(), set())
-    duplicadas = total_antes - len(noticias)
+    resultado["duplicadas"] = total_antes - len(noticias)
 
     # "max" de la fuente anula --max-fuente solo para esa fuente.
     maximo_fuente = fuente.get("max", maximo)
-
-    return (
-        noticias[:maximo_fuente],
-        sin_fecha,
-        excluidas,
-        ya_vistas,
-        duplicadas,
-        None,
-    )
+    resultado["noticias"] = noticias[:maximo_fuente]
+    return resultado
 
 
-def construir_radar(categorias, dias, max_fuente, max_categoria, registro):
+def construir_radar(
+    categorias, dias, max_fuente, max_categoria, registro, usar_temas=True
+):
     """Calcula el radar y devuelve los datos, sin imprimir ni guardar nada.
 
     El historial solo se consulta con esta_vista; no se modifica aquí. La
     descripción de cada noticia se devuelve ya limpia (sin coletillas, título
     repetido ni texto vacío): el recorte a --descripcion es responsabilidad de
     la presentación.
+
+    Si `usar_temas` es True, cada categoría con "temas" consulta además Google
+    News. Esas noticias se añaden al final de la categoría, sin quitar huecos a
+    los feeds directos: hasta "temas_max" extra (por defecto
+    TEMAS_MAX_POR_DEFECTO), y solo si no repiten una noticia ya elegida.
     """
     total_fuentes = 0
     total_errores = 0
@@ -738,7 +934,7 @@ def construir_radar(categorias, dias, max_fuente, max_categoria, registro):
         excluidas = 0
         ya_vistas = 0
         duplicadas = 0
-        contadores_contenido = {"contenido": 0}
+        contenido = 0
 
         for fuente in categoria["fuentes"]:
             if peticiones:
@@ -747,52 +943,101 @@ def construir_radar(categorias, dias, max_fuente, max_categoria, registro):
             peticiones += 1
             total_fuentes += 1
 
-            (
-                noticias,
-                omitidas,
-                excluidas_fuente,
-                vistas,
-                internas,
-                motivo,
-            ) = procesar_fuente(
+            datos = procesar_fuente(
                 fuente,
                 categoria_id,
                 dias,
                 max_fuente,
                 limpiar_descripcion,
                 registro,
-                contadores_contenido,
             )
-            if motivo:
+            if datos["motivo"]:
                 total_errores += 1
                 avisos.append(
                     {
                         "categoria": categoria_id,
                         "fuente": fuente["nombre"],
-                        "motivo": motivo,
+                        "motivo": datos["motivo"],
                     }
                 )
                 continue
 
-            sin_fecha += omitidas
-            excluidas += excluidas_fuente
-            ya_vistas += vistas
-            duplicadas += internas
-            listas_fuente.append(noticias)
-
-        for dormida in contadores_contenido.get("dormidas", []):
-            dormidas.append({"categoria": categoria_id, **dormida})
+            sin_fecha += datos["sin_fecha"]
+            excluidas += datos["excluidas"]
+            ya_vistas += datos["ya_vistas"]
+            duplicadas += datos["duplicadas"]
+            contenido += datos["contenido"]
+            listas_fuente.append(datos["noticias"])
+            if datos["dormida"]:
+                dormidas.append(
+                    {"categoria": categoria_id, **datos["dormida"]}
+                )
 
         limite_categoria = min(
             categoria.get("max", max_categoria), max_categoria
         )
-        elegidas, entre_fuentes = repartir_por_turnos(
+        elegidas, entre_fuentes, misma_historia_repetida = repartir_por_turnos(
             listas_fuente,
             limite_categoria,
             enlaces_mostrados,
             titulos_mostrados,
         )
         duplicadas += entre_fuentes
+
+        fuente_temas = fuente_de_temas(categoria) if usar_temas else None
+        if fuente_temas is not None:
+            if peticiones:
+                time.sleep(1)
+            peticiones += 1
+            total_fuentes += 1
+
+            datos = procesar_fuente(
+                fuente_temas,
+                categoria_id,
+                dias,
+                max_fuente,
+                limpiar_descripcion,
+                registro,
+            )
+            if _motivo_es_limite_de_peticiones(datos["motivo"]):
+                # Un único reintento tras una pausa; no cuenta como otra fuente.
+                time.sleep(ESPERA_REINTENTO_429)
+                datos = procesar_fuente(
+                    fuente_temas,
+                    categoria_id,
+                    dias,
+                    max_fuente,
+                    limpiar_descripcion,
+                    registro,
+                )
+            if datos["motivo"]:
+                total_errores += 1
+                avisos.append(
+                    {
+                        "categoria": categoria_id,
+                        "fuente": fuente_temas["nombre"],
+                        "motivo": datos["motivo"],
+                    }
+                )
+            else:
+                sin_fecha += datos["sin_fecha"]
+                excluidas += datos["excluidas"]
+                ya_vistas += datos["ya_vistas"]
+                duplicadas += datos["duplicadas"]
+                contenido += datos["contenido"]
+
+                # Las de los temas se reparten aparte y después de las
+                # directas, comparándolas con ellas para no repetir.
+                extras, entre_temas, historia_temas = repartir_por_turnos(
+                    [datos["noticias"]],
+                    categoria.get("temas_max", TEMAS_MAX_POR_DEFECTO),
+                    enlaces_mostrados,
+                    titulos_mostrados,
+                    previas=elegidas,
+                )
+                duplicadas += entre_temas
+                misma_historia_repetida += historia_temas
+                elegidas = elegidas + extras
 
         # Solo las noticias elegidas cuentan como vistas para las siguientes
         # categorías; los conjuntos viven en memoria durante esta ejecución.
@@ -810,7 +1055,8 @@ def construir_radar(categorias, dias, max_fuente, max_categoria, registro):
                     "excluidas": excluidas,
                     "duplicadas": duplicadas,
                     "ya_vistas": ya_vistas,
-                    "contenido": contadores_contenido["contenido"],
+                    "contenido": contenido,
+                    "misma_historia": misma_historia_repetida,
                 },
             }
         )
@@ -892,6 +1138,7 @@ def mostrar_radar(radar, max_descripcion):
         duplicadas = categoria["omitidas"]["duplicadas"]
         ya_vistas = categoria["omitidas"]["ya_vistas"]
         contenido = categoria["omitidas"].get("contenido", 0)
+        misma_historia_repetida = categoria["omitidas"].get("misma_historia", 0)
         if sin_fecha:
             partes.append(f"{sin_fecha} sin fecha")
         if contenido:
@@ -911,6 +1158,8 @@ def mostrar_radar(radar, max_descripcion):
                 f"{duplicadas} "
                 f"{elegir_plural(duplicadas, 'duplicada', 'duplicadas')}"
             )
+        if misma_historia_repetida:
+            partes.append(f"{misma_historia_repetida} misma historia")
         if ya_vistas:
             partes.append(
                 f"{ya_vistas} "
@@ -1044,6 +1293,15 @@ def main():
         help="ignora el historial y no lo guarda (solo modo radar)",
     )
     parser.add_argument(
+        "--sin-temas",
+        dest="sin_temas",
+        action="store_true",
+        help=(
+            "no consulta Google News con los temas de cada categoría "
+            "(solo modo radar)"
+        ),
+    )
+    parser.add_argument(
         "--no-guardar",
         dest="no_guardar",
         action="store_true",
@@ -1145,6 +1403,7 @@ def main():
             argumentos.max_fuente,
             argumentos.max_categoria,
             registro,
+            usar_temas=not argumentos.sin_temas,
         )
         if argumentos.telegram or argumentos.telegram_simular:
             mostrar_avisos(radar)

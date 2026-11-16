@@ -122,7 +122,7 @@ class TestRepartirPorTurnos(unittest.TestCase):
             [crear_noticia("Dos", fuentes.SIN_ENLACE, fecha=1000)],
         ]
 
-        elegidas, duplicadas = noticias.repartir_por_turnos(
+        elegidas, duplicadas, _ = noticias.repartir_por_turnos(
             listas, 5, set(), set()
         )
 
@@ -137,7 +137,7 @@ class TestRepartirPorTurnos(unittest.TestCase):
             [crear_noticia("igual", fuentes.SIN_ENLACE, fecha=1000)],
         ]
 
-        elegidas, duplicadas = noticias.repartir_por_turnos(
+        elegidas, duplicadas, _ = noticias.repartir_por_turnos(
             listas, 5, set(), set()
         )
 
@@ -150,7 +150,7 @@ class TestRepartirPorTurnos(unittest.TestCase):
             [crear_noticia(fuentes.SIN_TITULO, "https://example.com/b", 1000)],
         ]
 
-        elegidas, duplicadas = noticias.repartir_por_turnos(
+        elegidas, duplicadas, _ = noticias.repartir_por_turnos(
             listas, 5, set(), set()
         )
 

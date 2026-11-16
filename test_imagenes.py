@@ -445,5 +445,109 @@ class TestMiniaturasPorUrl(unittest.TestCase):
         self.assertIn("texto", tipos)
 
 
+class TestAnalisisDeImagenes(unittest.TestCase):
+    def test_html_cuenta_cada_motivo_de_descarte(self):
+        html = (
+            '<img src="https://example.com/ok.jpg">'
+            '<img src="https://example.com/pequena.jpg" width="1">'
+            '<img src="http://example.com/http.jpg">'
+            "<img>"
+            f'<img src="{BBC_240}">'
+        )
+
+        resultado = fuentes.analizar_imagenes_html(html)
+
+        self.assertEqual(
+            resultado,
+            {
+                "aceptadas": ["https://example.com/ok.jpg"],
+                "descartadas_tamano": 1,
+                "descartadas_url": 2,
+                "descartadas_miniatura": 1,
+            },
+        )
+
+    def test_html_vacio_o_no_texto(self):
+        for valor in ("", "   ", None, 5):
+            with self.subTest(valor=valor):
+                resultado = fuentes.analizar_imagenes_html(valor)
+
+                self.assertEqual(resultado["aceptadas"], [])
+                self.assertEqual(resultado["descartadas_miniatura"], 0)
+
+    def test_campos_separan_por_origen_y_cuentan_descartes(self):
+        entrada = {
+            "media_thumbnail": [{"url": BBC_240}, {"url": URL1}],
+            "media_content": [
+                {"url": URL2, "type": "image/jpeg"},
+                {"url": "http://example.com/x.jpg", "type": "image/jpeg"},
+            ],
+            "enclosures": [{"href": MARCA_150, "type": "image/jpeg"}],
+        }
+
+        resultado = fuentes.analizar_imagenes_campos(entrada)
+
+        self.assertEqual(resultado["media_thumbnail"], [URL1])
+        self.assertEqual(resultado["media_content"], [URL2])
+        self.assertEqual(resultado["enclosures"], [])
+        self.assertEqual(resultado["urls_invalidas"], 1)
+        self.assertEqual(resultado["miniaturas"], 2)
+
+    def test_bloques_suman_los_contadores_de_todos_los_bloques(self):
+        entrada = {
+            "description": f'<img src="{BBC_240}">',
+            "summary": f'<img src="{URL1}"><img src="{MARCA_150}">',
+            "content": [{"value": f'<img src="{URL2}">'}],
+        }
+
+        resultado = fuentes.analizar_imagenes_bloques(entrada)
+
+        self.assertEqual(resultado["aceptadas"], [URL1, URL2])
+        self.assertEqual(resultado["descartadas_miniatura"], 2)
+
+    def test_valores_contenido_y_bloques_html(self):
+        entrada = {
+            "description": "d",
+            "summary": "s",
+            "content": [{"value": "c1"}, {"value": ""}, "x", {"value": "c2"}],
+        }
+
+        self.assertEqual(fuentes.valores_contenido(entrada), ["c1", "c2"])
+        self.assertEqual(
+            fuentes.bloques_html(entrada), ["d", "s", "c1", "c2"]
+        )
+
+    def test_extraer_conserva_prioridad_y_quita_repetidas(self):
+        entrada = {
+            "media_thumbnail": [{"url": URL1}],
+            "media_content": [{"url": URL1, "type": "image/jpeg"}],
+            "summary": f'<img src="{URL2}"><img src="{URL1}">',
+        }
+
+        self.assertEqual(fuentes.extraer_imagenes(entrada), [URL1, URL2])
+
+
+class TestImagenSeguraDeTelegram(unittest.TestCase):
+    def test_coincide_con_la_validacion_del_radar(self):
+        import formato_telegram
+
+        casos = (
+            URL1,
+            f"  {URL1}  ",
+            "http://example.com/a.jpg",
+            "https://localhost/a.jpg",
+            "https://127.0.0.1/a.jpg",
+            "https://example.com/a b.jpg",
+            "https://example.com/a\\b.jpg",
+            "",
+            None,
+            5,
+        )
+        for url in casos:
+            with self.subTest(url=url):
+                esperado = url.strip() if fuentes.url_imagen_valida(url) else None
+                self.assertEqual(formato_telegram._imagen_segura(url), esperado)
+
+
 if __name__ == "__main__":
     unittest.main()

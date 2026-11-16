@@ -35,7 +35,6 @@ def crear_noticia(
         "fuente": "Fuente",
         "categoria": "futbol",
         "fecha": fecha,
-        "published_parsed": time.gmtime(fecha),
         "descripcion": "",
     }
 
@@ -254,14 +253,14 @@ class TestReactivacion(unittest.TestCase):
                 return resultado, registro
 
             primera, registro = ejecutar()
-            self.assertEqual(len(primera[0]), 1)
+            self.assertEqual(len(primera["noticias"]), 1)
 
-            historial.registrar(registro, primera[0][0])
+            historial.registrar(registro, primera["noticias"][0])
             self.assertTrue(historial.guardar(registro, ruta))
 
             segunda, _ = ejecutar()
-            self.assertEqual(segunda[0], [])
-            self.assertEqual(segunda[3], 1)
+            self.assertEqual(segunda["noticias"], [])
+            self.assertEqual(segunda["ya_vistas"], 1)
 
 
 class TestHistorialNoSeModifica(unittest.TestCase):

@@ -1,15 +1,16 @@
 """Formato de mensajes HTML para Telegram a partir del radar.
 
 Este módulo es puro: no imprime, no usa red, no lee archivos ni credenciales.
+Solo reutiliza de fuentes.py la validación de URLs de imagen.
 La función `hace_cuanto` se recibe como parámetro para reutilizar la lógica de
 noticias.py sin duplicarla ni crear imports circulares.
 """
 
 import html
-import ipaddress
 import re
 import urllib.parse
 
+import fuentes
 import telegram_texto
 
 
@@ -76,42 +77,12 @@ def _enlace_seguro(url):
 
 
 def _imagen_segura(url):
-    """Devuelve la URL de imagen si es HTTPS válida; si no, devuelve None."""
-    if not isinstance(url, str):
-        return None
+    """Devuelve la URL de imagen si es HTTPS válida; si no, devuelve None.
 
-    url = url.strip()
-    if not url or "\\" in url:
-        return None
-    if any(
-        caracter.isspace() or ord(caracter) < 32 or ord(caracter) == 127
-        for caracter in url
-    ):
-        return None
-
-    try:
-        partes = urllib.parse.urlsplit(url)
-        _ = partes.port
-    except ValueError:
-        return None
-
-    if partes.scheme.lower() != "https":
-        return None
-
-    host = partes.hostname
-    if not host:
-        return None
-
-    host = host.lower().rstrip(".")
-    if not host or "." not in host:
-        return None
-    if host == "localhost" or host.endswith(".localhost"):
-        return None
-
-    try:
-        ipaddress.ip_address(host)
-    except ValueError:
-        return url
+    La validación es la misma que usa el radar (fuentes.url_imagen_valida).
+    """
+    if fuentes.url_imagen_valida(url):
+        return url.strip()
     return None
 
 

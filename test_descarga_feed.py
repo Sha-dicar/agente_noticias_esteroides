@@ -138,8 +138,9 @@ class TestIntegracionConElRadar(unittest.TestCase):
                 fuente, "cat", 7, 3, noticias.limpiar_descripcion, None
             )
 
-        self.assertEqual(resultado[0], [])
-        self.assertIn("supera el límite de 5 MB", resultado[5])
+        self.assertEqual(resultado["noticias"], [])
+        self.assertIn("supera el límite de 5 MB", resultado["motivo"])
+        self.assertIsNone(resultado["dormida"])
 
 
 if __name__ == "__main__":

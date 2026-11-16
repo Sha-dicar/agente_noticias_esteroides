@@ -50,7 +50,16 @@ def crear_noticia(titulo, fuente, fecha):
 
 def ejecutar_radar(categoria, max_categoria, listas):
     def procesar(fuente, *args, **kwargs):
-        return (listas[fuente["nombre"]], 0, 0, 0, 0, None)
+        return {
+            "noticias": listas[fuente["nombre"]],
+            "sin_fecha": 0,
+            "excluidas": 0,
+            "ya_vistas": 0,
+            "duplicadas": 0,
+            "contenido": 0,
+            "dormida": None,
+            "motivo": None,
+        }
 
     with mock.patch(
         "noticias.procesar_fuente", side_effect=procesar

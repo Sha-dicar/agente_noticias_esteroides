@@ -17,6 +17,8 @@ automatización.
 - `--dias`, `--max`, `--max-fuente`, `--max-categoria` y `--descripcion` (**tests automáticos** parciales; **ejecución real del usuario**).
 - `max` y `excluir` por fuente, y `max` por categoría (**tests automáticos**; `config.json` ya los usa: `excluir` en 10 fuentes, `max` en 5 fuentes y en baloncesto). Simulación `--telegram-simular --no-guardar` del 2026-11-16: 44 fuentes consultadas, 0 con error (**ejecución real**, sin enviar ni guardar).
 - Filtros de contenido (`motivo_descarte_contenido`: Hacker News de Simon Willison, secciones comerciales de Xataka/Marca/Gigantes y quizzes deportivos) (**tests automáticos**).
+- Temas de cada categoría como fuente de Google News en el radar (una petición por categoría con los temas unidos por OR, hasta `temas_max` noticias extra por categoría, por defecto 2, que se suman al límite y van al final sin quitar huecos a los feeds directos; `--sin-temas` lo desactiva) (**tests automáticos** con mocks; simulación real del 2026-11-16 sin enviar ni guardar: salieron extras en Fútbol, Baloncesto e IA y **una de las cinco peticiones a Google News recibió HTTP 429**; con el reintento único tras 10 s, una segunda simulación terminó con 49 fuentes y 0 errores; abrir los enlaces desde Telegram **sin verificar**).
+- Detección de la misma historia con titulares distintos (palabras distintivas, medios distintos, 48 h, también contra el historial) (**tests automáticos** con mocks y titulares reales como casos; simulación real del 2026-11-16 sin enviar ni guardar: 2 descartadas en 44 fuentes; la precisión en uso real **sin verificar**).
 - Aviso de fuentes "dormidas" (la entrada más reciente supera 30 días, independiente de `--dias`): se muestra en terminal y en simulación/envío de Telegram (solo consola, no en los mensajes), sin contar como error ni cambiar el código de salida (**tests automáticos**; ejecución real **sin verificar**).
 - Notificaciones silenciosas en Telegram: suena el primer mensaje entregado y los demás van en silencio (**tests automáticos**).
 - Deduplicación por enlace y título (**sin verificación específica registrada**).
@@ -38,13 +40,13 @@ typecheck.
 - **`noticias.py`** — Orquestador. Modo temas (Google News, descarga, antigüedad y terminal) y modo radar (valida configuración, carga historial, calcula, presenta y guarda). Limpia descripciones con patrones específicos anclados (`quitar_boilerplate`: crédito "Photo by … on Unsplash" inicial, línea final "Tags: …", líneas "Más: …"; `quitar_titulo_repetido`: prefijo "Release: " solo si va seguido del título), además de las coletillas "Leer más". Separa `construir_radar()` (datos y descripciones limpias, sin imprimir ni guardar) de `mostrar_radar()` (presentación y recorte). Gestiona Telegram, simulación, imágenes y códigos de salida.
 - **`fuentes.py`** — Red y normalización. Descarga con `urllib` (timeout 15 s y `User-Agent` propio), descomprime gzip (con tope de 5 MB tanto en la lectura como en lo descomprimido; si se supera, la fuente falla con un motivo claro), interpreta con feedparser y distingue fallos de red, HTTP o XML. Limpia HTML conservando párrafos (con una segunda pasada que decodifica entidades escapadas dos veces, como `&amp;nbsp;` de Marca, salvo `lt`, `gt` y `amp`), elige la descripción más larga, extrae imágenes HTTPS válidas (descarta las que declaran en la URL un ancho menor de 400 px: `/standard/N/`, `/ws/N/` de BBC y sufijos `_NxM.jpg` / `-NxM.jpg` de Marca y WordPress; sin red, así que no detecta miniaturas sin pista en la URL) y genera claves de enlace y título.
 - **`historial.py`** — Persistencia JSON. `cargar()` devuelve un historial vacío si no existe o está corrupto (el corrupto se aparta). Compara por enlace o título, registra en memoria, purga entradas de más de 90 días o con fecha ilegible y guarda con archivo temporal y `os.replace`.
-- **`formato_telegram.py`** — Formateador puro. Convierte el radar en mensajes HTML (solo `b`, `i`, `a`), selecciona fotos, calcula captions, agrupa texto sin partir noticias y añade un resumen. Valida enlaces y no imprime, no usa red ni lee credenciales.
+- **`formato_telegram.py`** — Formateador puro (solo reutiliza de `fuentes.py` la validación `url_imagen_valida`). Convierte el radar en mensajes HTML (solo `b`, `i`, `a`), selecciona fotos, calcula captions, agrupa texto sin partir noticias y añade un resumen. Valida enlaces y no imprime, no usa red ni lee credenciales.
 - **`telegram_texto.py`** — Mide texto visible: interpreta entidades, ignora etiquetas y cuenta unidades UTF-16; los emojis fuera del BMP cuentan dos. Límites: 4.096 texto, 1.024 caption y 3.800 agrupación.
 - **`telegram_envio.py`** — Envío con la Bot API y librería estándar. Lee credenciales de variables de entorno o de un archivo local fuera del repositorio. Envía `sendMessage` con HTML y `link_preview_options`, y `sendPhoto` con caption. Ante un 429 lee `parameters.retry_after`, espera (tope 30 s; por defecto 5 s si falta) y reintenta una sola vez; si pide más de 30 s no reintenta. Redacta errores sin URL ni token, no se detiene al primer fallo y una foto fallida cae a texto. `noticias_entregadas()` decide qué se registra.
-- **`config.json`** — Categorías con `titulo`, `temas` opcional y `fuentes`. Cada fuente tiene `nombre`, `url`, `idioma`, `tipo` (`actualidad`, `analisis`, `novedades`, `aprender`) y, opcionalmente, `max` y `excluir`; `validar_fuente` exige que `url` empiece por `http://` o `https://` y que `tipo` sea uno de los cuatro; la categoría admite además `max` (entero > 0). Contiene 44 fuentes: datos 17, IA y programación 10, actualidad/finanzas 10 (se quitó BBC News World por repetir BBC Mundo), fútbol 5 y baloncesto 2 (con `max` 2 en la categoría).
+- **`config.json`** — Categorías con `titulo`, `temas` opcional y `fuentes`. Cada fuente tiene `nombre`, `url`, `idioma`, `tipo` (`actualidad`, `analisis`, `novedades`, `aprender`) y, opcionalmente, `max` y `excluir`; `validar_fuente` exige que `url` empiece por `http://` o `https://` y que `tipo` sea uno de los cuatro; la categoría admite además `max` y `temas_max` (enteros > 0; `temas_max` = noticias extra de Google News, por defecto 2). Los `temas` de cada categoría los usa el radar (ver sección 1) y el modo temas por línea de comandos es independiente. Contiene 44 fuentes: datos 17, IA y programación 10, actualidad/finanzas 10 (se quitó BBC News World por repetir BBC Mundo), fútbol 5 y baloncesto 2 (con `max` 2 en la categoría).
 - **`comprobar_feeds.py` y `feeds_candidatos.txt`** — Diagnóstico de candidatos con formato `categoria|nombre|url`: HTTP, entradas, `bozo`, fecha más reciente y campos de la primera entrada. No participa en el radar y no aplica gzip.
-- **`diagnostico_contenido.py`** — Diagnóstico de solo lectura de los feeds de `config.json`: imágenes, campos, descripciones y fallos por fuente. Reutiliza la selección de descripción y las reglas de imágenes del radar, y conserva categoría, nombre y motivo en los fallos. No modifica archivos ni descarga imágenes o páginas. Admite `--config` y `--categoria`.
-- **Pruebas** — Dieciocho archivos `test_*.py` con mocks, sin red ni credenciales reales. `python -B -m unittest discover -q` con `.venv` terminó el 2026-11-16 con `Ran 421 tests` y `OK`. Con el `python` global (sin feedparser) fallan los imports.
+- **`diagnostico_contenido.py`** — Diagnóstico de solo lectura de los feeds de `config.json`: imágenes, campos, descripciones y fallos por fuente. Reutiliza la selección de descripción y las funciones de imágenes de `fuentes.py` (sin copias propias, salvo la limpieza de párrafos de referencia, que es distinta a propósito), así que aplica las mismas reglas que el radar, incluidas las miniaturas por URL, que cuenta aparte, y conserva categoría, nombre y motivo en los fallos. No modifica archivos ni descarga imágenes o páginas. Admite `--config` y `--categoria`.
+- **Pruebas** — Veinte archivos `test_*.py` con mocks, sin red ni credenciales reales. `python -B -m unittest discover -q` con `.venv` terminó el 2026-11-16 con `Ran 519 tests` y `OK`. Con el `python` global (sin feedparser) fallan los imports.
 - **`docs/decisiones.md`** — Registro de decisiones y notas fechadas.
 - **`datos/`** — Carpeta local ignorada por Git; contiene `historial.json`, que se crea o actualiza solo al guardar.
 
@@ -57,10 +59,11 @@ descarga, filtra por `--dias`, muestra como máximo `--max` y no usa
 `config.json` (`--categoria` limita a una categoría) y carga historial salvo
 `--sin-historial`. Después `construir_radar()` recorre categorías y fuentes:
 espera 1 s entre peticiones, descarga, normaliza, limpia descripciones, cuenta
-sin fecha, filtra por antigüedad, aplica los filtros de contenido, aplica
+sin fecha, filtra por antigüedad (con el campo `fecha`; el modo temas usa `fuentes.fecha_utc` sobre las entradas crudas), aplica los filtros de contenido, aplica
 `excluir`, descarta vistas, ordena, quita duplicados, recorta por fuente, reparte
 por turnos hasta el tope de la categoría (el menor entre su `max` y
-`--max-categoria`) y evita repetir noticias entre categorías. Los filtros de
+`--max-categoria`; en ese reparto descarta además las noticias de la misma
+historia) y evita repetir noticias entre categorías. Los filtros de
 contenido van antes de topes e historial: una noticia descartada no ocupa hueco
 ni se marca como vista.
 
@@ -85,12 +88,15 @@ fuente cuya entrada más reciente tiene más de 30 días se lista como "dormida"
 `avisos` son errores de fuentes; `dormidas` son fuentes que descargan bien pero
 no publican hace más de 30 días (no cuentan en `con_error`).
 
-`omitidas` contiene `sin_fecha`, `excluidas`, `duplicadas`, `ya_vistas` y
+`omitidas` contiene `sin_fecha`, `excluidas`, `duplicadas`, `ya_vistas`,
 `contenido` (descartadas por los filtros de contenido; el terminal las muestra
-como "descartadas por contenido"). Cada
+como "descartadas por contenido") y `misma_historia` (descartadas por contar la
+misma historia que otra elegida; ver sección 6). Cada
 noticia contiene `titulo`, `enlace`, `fuente`, `categoria`, `fecha` (timestamp
-UTC o `None`), `descripcion`, `imagen` (HTTPS o `None`), `tipo`, `idioma`,
-`published_parsed` y `updated_parsed`. El historial es
+UTC o `None`), `descripcion`, `imagen` (HTTPS o `None`), `tipo` e `idioma`; ya no se
+conservan `published_parsed` ni `updated_parsed`. `procesar_fuente()` devuelve un
+diccionario por fuente (`noticias`, `sin_fecha`, `excluidas`, `ya_vistas`,
+`duplicadas`, `contenido`, `dormida` y `motivo`). El historial es
 `{"version": 1, "noticias": [...]}`; cada entrada guarda `clave_enlace`,
 `clave_titulo`, `titulo`, `fuente`, `categoria` y `visto` (ISO UTC).
 
@@ -109,6 +115,19 @@ el marcador como texto no bloquean nada y caducan a los 90 días.
 `--sin-historial` no carga ni guarda; `--no-guardar` filtra pero no modifica.
 `quitar_duplicadas()` limpia dentro de cada fuente; los conjuntos de enlaces y
 títulos elegidos evitan repetir entre categorías.
+
+**Misma historia (titulares distintos):** dos noticias de la misma categoría
+cuentan como la misma historia si son de medios distintos (host del enlace; el
+mismo medio nunca coincide consigo mismo), se publicaron con menos de 48 h de
+diferencia y sus titulares comparten al menos 2 palabras distintivas
+(`fuentes.palabras_clave`: sin tildes, de 6 o más letras sin la `s` final, sin
+números ni palabras vacías como "league" o "nation"). En el reparto por turnos
+se queda la primera elegida y las demás se cuentan en `misma_historia`.
+`historia_ya_entregada()` aplica la misma regla contra las entradas del
+historial de la misma categoría vistas en las últimas 48 h, para que la
+descartada no salga en la ejecución siguiente (se cuenta como `ya_vistas`).
+Constantes: `PALABRAS_MISMA_HISTORIA`, `HORAS_MISMA_HISTORIA` y
+`LONGITUD_MINIMA_PALABRA_CLAVE`.
 
 ## 7. Telegram
 Credenciales: `TELEGRAM_BOT_TOKEN` y `TELEGRAM_CHAT_ID` en el entorno o en un
@@ -142,6 +161,7 @@ python noticias.py
 python noticias.py "Real Madrid" --max 3
 python noticias.py --categoria datos --dias 14
 python noticias.py --telegram-simular --no-guardar
+python noticias.py --no-guardar --sin-temas
 python noticias.py --telegram --imagenes 1
 python comprobar_feeds.py
 python diagnostico_contenido.py --categoria datos
@@ -157,6 +177,7 @@ real necesita credenciales configuradas fuera del repositorio.
 - Orden: antigüedad, fecha y después límites. Por defecto `--max-fuente` 3 y `--max-categoria` 8. El `max` de una fuente anula `--max-fuente` solo para ella. `excluir` descarta por título o enlace sin distinguir mayúsculas.
 - Gzip se descomprime antes de analizar. Campos en español (`titulo`, `enlace`, `fuente`, `fecha`, `categoria`, `tipo`, `idioma`, `descripcion`).
 - Reparto por turnos para no premiar solo a la fuente que más publica.
+- Temas del radar: la fuente de Google News de cada categoría se procesa con el mismo `procesar_fuente`, pero se reparte aparte y después de los directos (`repartir_por_turnos(..., previas=...)`), sin ocupar sus huecos. Se quita el sufijo " - Medio" del título (así coincide con el feed directo), la fuente pasa a ser el medio real y la descripción queda vacía.
 - Cálculo y presentación separados; el recorte de descripción es de la presentación. Cargar historial no crea archivo ni carpeta; solo guardar.
 - Filtros de contenido solo sobre título, enlace y categoría (no descripciones, por los textos de patrocinio); deliberadamente específicos, sin palabras genéricas como "oferta" o "gratis".
 - Telegram: primer mensaje con sonido y el resto silenciosos, `link_preview_options`, errores sin URL ni token, límites UTF-16, fallback de foto y registro solo de noticias entregadas.
@@ -164,16 +185,17 @@ real necesita credenciales configuradas fuera del repositorio.
 ## 11. Limitaciones conocidas
 - `docs/decisiones.md` indica 31 fuentes; `config.json` tiene 44.
 - Cobertura parcial: faltan lint, typecheck y pruebas de partes del radar. Sin filtros de relevancia; fuentes de IA pueden traer noticias fuera de tema.
+- La detección de la misma historia es deliberadamente generosa (se prefirió agrupar sagas a perderlas): medido sobre 3.332 títulos reales, de 46 pares detectados unos 8 eran falsos positivos (nombres de equipo o persona compartidos por noticias distintas, crónica frente a noticia de fichaje). No detecta paráfrasis ni titulares que comparten una sola palabra.
+- Google News RSS no es una API oficial: puede limitar peticiones (en la simulación del 2026-11-16, una de cinco dio HTTP 429; la fuente de temas falla como aviso y cuenta como error, sin tumbar el radar), sus enlaces son redirecciones de `news.google.com` (sin verificar desde Telegram) y trae ruido (webs oficiales de clubes, medios menores). Ante un HTTP 429 de la fuente de temas se espera 10 s y se reintenta una vez (`ESPERA_REINTENTO_429`); no se informa por pantalla de que hubo reintento.
 - Pendiente excluir directos/live blogs. Posible duplicación entre BBC Premier League y BBC Sport fútbol (atenuada con `max` 1 en BBC Sport fútbol). Pendiente prioridad por fuente o categoría.
-- `comprobar_feeds.py` no aplica gzip. Deuda técnica: `published_parsed` y `updated_parsed` se conservan solo para el filtro por antigüedad.
+- `comprobar_feeds.py` no aplica gzip.
 - Los fallos de fuentes se avisan y se cuentan, pero no se reintentan. La salida depende de la red y del contenido cambiante de los feeds.
 - No se comprueba que la URL de la imagen exista; solo que sea HTTPS válida. Una categoría con solo fotos no muestra su nombre.
 - Una noticia que supera 4.096 unidades UTF-16 provoca un error controlado; no se trunca ni se divide. El aspecto visual de las fotos enviadas en el móvil no se ha confirmado.
 
 ## 12. Pendientes
 1. Crear la rama `historial`, configurar secretos y `RADAR_PRODUCCION_ACTIVA`, y ejecutar el workflow por primera vez en GitHub.
-2. Ajustar límites de volumen para producción (`--max-categoria`, `--dias`; `--imagenes 2` ya fijado en el workflow).
-3. Revisar los canales de YouTube configurados.
+2. Ajustar límites de volumen para producción (`--max-categoria`, `--dias`; `--imagenes 2` ya fijado en el workflow).3. Revisar los canales de YouTube configurados.
 4. Ignorar avatares como imágenes (por ejemplo, en OpenCode releases).
 5. Añadir estadísticas de salud de fuentes.
 6. Filtros de relevancia, exclusión de directos/live blogs y revisión de BBC (`excluir` ya cubre Shorts en las 5 fuentes de YouTube, comprobado por test).
