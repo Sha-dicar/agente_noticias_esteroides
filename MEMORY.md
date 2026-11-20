@@ -48,7 +48,7 @@ typecheck.
 - **`config.json`** — Categorías con `titulo`, `temas` opcional y `fuentes`. Cada fuente tiene `nombre`, `url`, `idioma`, `tipo` (`actualidad`, `analisis`, `novedades`, `aprender`) y, opcionalmente, `max` y `excluir`; `validar_fuente` exige que `url` empiece por `http://` o `https://` y que `tipo` sea uno de los cuatro; la categoría admite además `max` y `temas_max` (enteros > 0; `temas_max` = noticias extra de Google News, por defecto 2), `temas_orden` (`"relevancia"`, por defecto, o `"fecha"`) y `temas_excluir` (lista de textos no vacíos, validada como `excluir` de las fuentes; todavía sin valores en `config.json`). Los `temas` de cada categoría los usa el radar (ver sección 1) y el modo temas por línea de comandos es independiente. Contiene 48 fuentes en 6 categorías: datos 17, IA y programación 9 (se quitó Dot CSV (YouTube) por inactiva), actualidad/finanzas 10 (se quitó BBC News World por repetir BBC Mundo), fútbol 5, baloncesto 2 (con `max` 2 y `temas_max` 1 en la categoría) y videojuegos 5 (la última del archivo).
 - **`comprobar_feeds.py` y `feeds_candidatos.txt`** — Diagnóstico de candidatos con formato `categoria|nombre|url`: HTTP, entradas, `bozo`, fecha más reciente y campos de la primera entrada. No participa en el radar y no aplica gzip.
 - **`diagnostico_contenido.py`** — Diagnóstico de solo lectura de los feeds de `config.json`: imágenes, campos, descripciones y fallos por fuente. Reutiliza la selección de descripción y las funciones de imágenes de `fuentes.py` (sin copias propias, salvo la limpieza de párrafos de referencia, que es distinta a propósito), así que aplica las mismas reglas que el radar, incluidas las miniaturas por URL, que cuenta aparte, y conserva categoría, nombre y motivo en los fallos. No modifica archivos ni descarga imágenes o páginas. Admite `--config` y `--categoria`.
-- **Pruebas** — Veintidós archivos `test_*.py` con mocks, sin red ni credenciales reales. `python -B -m unittest discover -q` con `.venv` terminó el 2026-11-20 con `Ran 714 tests` y `OK`. Con el `python` global (sin feedparser) fallan los imports.
+- **Pruebas** — Veintidós archivos `test_*.py` con mocks, sin red ni credenciales reales. `python -B -m unittest discover -q` con `.venv` terminó el 2026-11-20 con `Ran 715 tests` y `OK`. Con el `python` global (sin feedparser) fallan los imports.
 - **`docs/decisiones.md`** — Registro de decisiones y notas fechadas.
 - **`datos/`** — Carpeta local ignorada por Git; contiene `historial.json`, que se crea o actualiza solo al guardar.
 
@@ -185,12 +185,12 @@ por el usuario; aspecto visual de las fotos en el móvil sin confirmar.
 - Workflow implementado localmente en `.github/workflows/radar.yml`.
 - Configuración general de GitHub Actions comprobada localmente: permisos `contents: write`, concurrencia `radar-noticias` sin cancelar, `checkout@v7`, `setup-python@v7`, Python 3.12 con caché de pip y tests previos.
 - Horarios: 07:17, 15:17 y 23:17 (Europe/Madrid). GitHub puede retrasarlos.
-- Manual: por defecto `simulacion` e `historial=no`; `produccion` e historial se eligen a mano. Programado: con `RADAR_PRODUCCION_ACTIVA=true` produce con `historial=si`; si no, queda desactivado. Los límites del workflow están en `RADAR_LIMITES` (`--max-categoria 10 --dias 2 --imagenes 2`: como máximo 2 fotos por categoría, de las primeras noticias con imagen válida; el resto va agrupado en texto).
+- Manual: por defecto `simulacion` e `historial=no`; `produccion` e historial se eligen a mano. Programado: con `RADAR_PRODUCCION_ACTIVA=true` produce con `historial=si`; si no, queda desactivado. Los límites del workflow están en `RADAR_LIMITES` (`--max-categoria 10 --dias 2`). Sin `--imagenes`: cada noticia con imagen válida va como foto individual y solo las que no tienen imagen van agrupadas en texto (en la simulación del 2026-11-20, 32 fotos en una ejecución). Antes se usaba `--imagenes 2`, que dejaba casi todo en texto.
 - Los valores externos (`inputs.modo`, `inputs.historial`, `vars.RADAR_PRODUCCION_ACTIVA`) llegan al paso "Determinar modo" por `env:` y se usan como `"$VARIABLE"`, sin insertarse en el script de bash (comprobado solo con tests estáticos; sin verificar en GitHub).
 - Producción con `historial=si`: descarga y valida la rama `historial`, envía por Telegram y sube el historial con commit y push sin force push. Sin historial: ejecuta `--sin-historial --no-guardar` y no descarga ni guarda. Si falla el guardado o el push, falla la ejecución. Si el radar falla tras entregar, se intenta guardar y después se marca el fallo. Sin noticias nuevas no se reescribe.
-- **Rama `historial`: no creada. Workflow: no ejecutado en GitHub.**
-- **Secretos `TELEGRAM_BOT_TOKEN` y `TELEGRAM_CHAT_ID`: no configurados.**
-- **Variable `RADAR_PRODUCCION_ACTIVA`: no creada; producción no activada.**
+- **Rama `historial`: creada y publicada (2026-11-20) con `datos/historial.json` vacío.**
+- **Variable `RADAR_PRODUCCION_ACTIVA=true`: creada; las ejecuciones programadas producen.**
+- **Primera ejecución manual en producción con `historial=si` (2026-11-20): los mensajes llegaron a Telegram según el usuario. Sin confirmar todavía que "Guardar historial" hiciera el commit en la rama `historial`.**
 
 ## 9. Comandos de uso y de pruebas
 ```powershell
@@ -233,8 +233,8 @@ real necesita credenciales configuradas fuera del repositorio.
 - Una noticia que supera 4.096 unidades UTF-16 provoca un error controlado; no se trunca ni se divide. El aspecto visual de las fotos enviadas en el móvil no se ha confirmado.
 
 ## 12. Pendientes
-1. Crear la rama `historial`, configurar secretos y `RADAR_PRODUCCION_ACTIVA`, y ejecutar el workflow por primera vez en GitHub.
-2. Ajustar límites de volumen para producción (`--max-categoria`, `--dias`; `--imagenes 2` ya fijado en el workflow).
+1. Confirmar en GitHub que la producción guarda el historial en la rama `historial` y que las ejecuciones programadas no repiten noticias.
+2. Ajustar límites de volumen para producción (`--max-categoria`, `--dias`; fotos sin límite desde el 2026-11-20: valorar si son demasiados mensajes).
 3. Revisar los canales de YouTube configurados.
 4. Añadir estadísticas de salud de fuentes.
 5. Filtros de relevancia, exclusión de directos/live blogs de otras fuentes y revisión de BBC (`excluir` ya cubre Shorts en las 4 fuentes de YouTube, comprobado por test, y los directos de Sky).

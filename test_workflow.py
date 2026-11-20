@@ -32,10 +32,15 @@ class TestWorkflow(unittest.TestCase):
 
     def test_limites_definidos_una_sola_vez(self):
         definicion = (
-            'RADAR_LIMITES: "--max-categoria 10 --dias 2 --imagenes 2"'
+            'RADAR_LIMITES: "--max-categoria 10 --dias 2"'
         )
 
         self.assertEqual(self.texto.count(definicion), 1)
+
+    def test_sin_limite_de_imagenes(self):
+        # Se quiere foto en todas las noticias que la tengan; un --imagenes
+        # en el workflow volvería a limitarlas sin que se note.
+        self.assertNotIn("--imagenes", self.texto)
 
     def test_input_historial_manual_por_defecto_no(self):
         inicio = self.texto.index("      historial:\n")

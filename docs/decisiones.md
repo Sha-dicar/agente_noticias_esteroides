@@ -29,8 +29,7 @@
 - Revisar los canales de YouTube configurados (MoureDev, midudev, Dot CSV Lab, Guy in a Cube).
 - Relevancia estacional del baloncesto, traduccion, resumen con IA, correo, X.
 - Decidir si los temas de Google News se consultan por separado (una peticion por tema) para que uno no domine.
-- Crear la rama `historial` y ejecutar el workflow en GitHub por primera vez.
-- Configurar secretos y la variable `RADAR_PRODUCCION_ACTIVA` en GitHub.
+- Confirmar que la produccion en GitHub guarda el historial en la rama `historial`.
 
 ## Hecho (29 oct)
 - Radar por categorias con 31 fuentes y 0 errores (hoy 32).
@@ -84,3 +83,5 @@
 - Filtros propios de videojuegos (en `motivo_descarte_contenido`, como los quizzes deportivos): guias por el inicio del titulo ("Como"/"Donde" solo si les sigue una palabra en minuscula, para no quitar reportajes como "Como Nintendo forjo..."; "Guia", "Truco(s)", "Todos los logros/trofeos/...") y ofertas solo con expresiones de chollo o con "rebaja"/"descuento" junto a una tienda. "Rebaja" o "descuento" a secas no bastan: "Sony rebaja el precio de la PS3" es una noticia de la industria. Medido sobre 490 titulos reales: 46 guias y 53 ofertas; la primera version habria tirado unas 15 noticias de industria. Quedan 3 noticias de industria mal clasificadas (descuentos de PS Plus a quien cancela) y 1 oferta que se escapa, documentadas en los tests.
 - El tema de Google News pasa a "estudio de videojuegos": "industria del videojuego" traia noticias institucionales y de salud. Una consulta con "despidos OR cierre OR adquisicion" daba mejores resultados, pero el radar pone cada tema entre comillas como frase exacta.
 - Pendiente de valorar con uso real: siguen entrando curiosidades de GTA 6 que no son de industria.
+- Activacion en GitHub: rama `historial` creada, `RADAR_PRODUCCION_ACTIVA=true` y primera produccion manual con historial.
+- Se quita `--imagenes 2` del workflow: con 2 fotos por categoria casi todo llegaba como texto. Ahora cada noticia con imagen valida va como foto (unas 30 por ejecucion), a cambio de mas mensajes.
