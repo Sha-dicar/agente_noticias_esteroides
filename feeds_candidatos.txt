@@ -44,3 +44,8 @@ futbol|AS futbol|https://feeds.as.com/mrss-s/pages/as/site/as.com/section/futbol
 futbol|Marca LaLiga|https://e00-marca.uecdn.es/rss/futbol/primera-division.xml
 futbol|LaLigaNews.net|https://laliganews.net/feed
 futbol|Panenka|https://panenka.org/feed
+videojuegos|Eurogamer.es|https://www.eurogamer.es/feed
+videojuegos|AnaitGames|https://www.anaitgames.com/feed
+videojuegos|3DJuegos|https://www.3djuegos.com/feedburner.xml
+videojuegos|Vida Extra|https://www.vidaextra.com/feedburner.xml
+videojuegos|HobbyConsolas|https://www.hobbyconsolas.com/rss

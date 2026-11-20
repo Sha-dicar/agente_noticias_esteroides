@@ -416,5 +416,310 @@ class TestIntegracionFiltrosContenido(unittest.TestCase):
         self.assertIn("2 descartadas por contenido", salida.getvalue())
 
 
+GUIAS_REALES = (
+    "Cómo conseguir dinero rápido durante el Capítulo 1 en GTA 6",
+    "Cómo conseguir gratis el mapa de GTA 6 para colgarlo en tu habitación",
+    "Dónde está el cachalote gigante de GTA 6: localización del animal más "
+    "grande del juego",
+    "Cómo encontrar al Kraken en GTA 6: localización de uno de los mejores "
+    "easter eggs",
+    "Cómo funciona la relación de amor entre Jason y Lucía en GTA 6",
+    "Todos los logros y trofeos de GTA 6 - lista completa en PlayStation 5",
+)
+OFERTAS_REALES = (
+    "Los mejores videojuegos rebajados en el Black Friday de Amazon",
+    "9 juegos de PS5 y PS4 en oferta por menos de 9,99 euros que no son "
+    "grandes AAA",
+    "GAME da la bienvenida a sus ofertas Black Friday con hasta un 60% de "
+    "descuento en juegos",
+)
+INDUSTRIA_REAL = (
+    "Ubisoft despide a 166 empleados en sus estudios de Quebec y Montreal",
+    "Take-Two despide a un tercio de la plantilla de Firaxis",
+    "Bandai Namco anuncia el cierre del estudio Reflector Entertainment",
+    "Todos los anuncios del Nintendo Indie World Showcase de octubre de 2026",
+    "Ventas España: The Legend of Zelda: Ocarina of Time Remake vende más de "
+    "110.000 copias físicas en su estreno",
+    "El creador de Deus Ex critica duramente el caro desarrollo de Grand "
+    "Theft Auto VI",
+    "PlayStation 5 supera los 100 millones de unidades distribuidas",
+)
+
+
+def motivo_videojuegos(titulo, categoria="videojuegos"):
+    return noticias.motivo_descarte_contenido(
+        crear_noticia(titulo, "https://example.com/noticia", categoria)
+    )
+
+
+class TestFiltrosVideojuegos(unittest.TestCase):
+    def test_las_guias_reales_se_descartan(self):
+        for titulo in GUIAS_REALES:
+            with self.subTest(titulo=titulo):
+                self.assertEqual(motivo_videojuegos(titulo), "guia")
+
+    def test_las_ofertas_reales_se_descartan(self):
+        for titulo in OFERTAS_REALES:
+            with self.subTest(titulo=titulo):
+                self.assertEqual(motivo_videojuegos(titulo), "oferta")
+
+    def test_las_noticias_de_industria_se_mantienen(self):
+        for titulo in INDUSTRIA_REAL:
+            with self.subTest(titulo=titulo):
+                self.assertIsNone(motivo_videojuegos(titulo))
+
+    def test_la_guia_solo_cuenta_al_principio_del_titulo(self):
+        self.assertIsNone(
+            motivo_videojuegos("Rockstar explica cómo creó el mapa de GTA 6")
+        )
+        self.assertEqual(
+            motivo_videojuegos("  cómo conseguir el coche secreto"), "guia"
+        )
+
+    def test_variantes_de_guia(self):
+        for titulo in (
+            "Como subir de nivel rápido",
+            "Donde encontrar todas las armas",
+            "Guía completa de Elden Ring",
+            "Guia de jefes",
+            "Truco para dinero infinito",
+            "Trucos de GTA 6",
+            "Todas las coleccionables de Astro Bot",
+            "Todos los secretos del mapa",
+        ):
+            with self.subTest(titulo=titulo):
+                self.assertEqual(motivo_videojuegos(titulo), "guia")
+
+    def test_palabras_parecidas_no_son_guia(self):
+        for titulo in (
+            "Comodoro anuncia un juego retro",
+            "Guiado por la IA, Ubisoft cambia su estrategia",
+            "Todos los empleados de BioWare, afectados por el cierre",
+        ):
+            with self.subTest(titulo=titulo):
+                self.assertIsNone(motivo_videojuegos(titulo))
+
+    def test_variantes_de_oferta(self):
+        for titulo in (
+            "Elden Ring a precio mínimo histórico",
+            "Descuentos de hasta el 80% en Steam",
+            "Amazon rebaja la PlayStation 5 por el Prime Day",
+            "Ya está en oferta el último Zelda",
+        ):
+            with self.subTest(titulo=titulo):
+                self.assertEqual(motivo_videojuegos(titulo), "oferta")
+
+    def test_por_menos_de_sin_euros_no_es_oferta(self):
+        self.assertIsNone(
+            motivo_videojuegos("Rockstar terminó el juego por menos de lo previsto")
+        )
+
+    def test_solo_se_aplica_en_la_categoria_videojuegos(self):
+        for categoria in ("datos", "ia_programacion", "actualidad_finanzas", "futbol"):
+            with self.subTest(categoria=categoria):
+                self.assertIsNone(
+                    motivo_videojuegos(GUIAS_REALES[0], categoria=categoria)
+                )
+                self.assertIsNone(
+                    motivo_videojuegos(OFERTAS_REALES[1], categoria=categoria)
+                )
+
+    def test_los_filtros_anteriores_siguen_igual(self):
+        self.assertEqual(
+            noticias.motivo_descarte_contenido(
+                crear_noticia(
+                    "Quiz: ¿cuánto sabes de la Euroliga?",
+                    "https://example.com/q",
+                    "baloncesto",
+                )
+            ),
+            "quiz",
+        )
+
+    def test_rebaja_o_descuento_a_secas_no_bastan(self):
+        for titulo in (
+            "La rebaja de PS5 Pro llega a España",
+            "Sony anuncia un descuento para estudiantes",
+        ):
+            with self.subTest(titulo=titulo):
+                self.assertIsNone(motivo_videojuegos(titulo))
+
+    def test_en_el_radar_cuentan_como_contenido(self):
+        noticias_feed = [
+            crear_noticia_integracion(GUIAS_REALES[0], "https://example.com/1", "videojuegos"),
+            crear_noticia_integracion(OFERTAS_REALES[0], "https://example.com/2", "videojuegos"),
+            crear_noticia_integracion(INDUSTRIA_REAL[0], "https://example.com/3", "videojuegos"),
+        ]
+        fuente = {
+            "nombre": "Fuente de prueba",
+            "url": "https://example.com/feed",
+            "tipo": "actualidad",
+            "idioma": "es",
+        }
+        feed = SimpleNamespace(entries=[object() for _ in noticias_feed])
+
+        with mock.patch(
+            "noticias.fuentes.descargar_feed", return_value=(feed, None)
+        ), mock.patch(
+            "noticias.fuentes.normalizar_entrada", side_effect=noticias_feed
+        ):
+            resultado = noticias.procesar_fuente(
+                fuente, "videojuegos", 30, 3, noticias.limpiar_descripcion, None
+            )
+
+        self.assertEqual(
+            [n["titulo"] for n in resultado["noticias"]], [INDUSTRIA_REAL[0]]
+        )
+        self.assertEqual(resultado["contenido"], 2)
+
+
+# Muestra fija de títulos reales (feeds de videojuegos y Google News del
+# 2026-11-20). Si se cambian los filtros, estas listas indican qué debe seguir
+# descartándose y qué debe mantenerse.
+MUESTRA_GUIAS = (
+    "Cómo activar la primera persona en GTA 6",
+    "Cómo cambiar las millas, grados y libras a metros, centígrados y "
+    "kilogramos en GTA 6",
+    "Cómo conseguir Minecraft gratis en Nintendo Switch 2: requisitos y guía "
+    "paso a paso",
+    "Cómo estudiar animales en GTA VI: los 255 del registro y cuántos "
+    "necesitas para el 100%",
+    "Cómo guardar tu partida en GTA 6: esto es lo que necesitas saber",
+    "Cómo hacer que GTA 6 vaya a 60 FPS en PS5 y Xbox Series",
+    "Cómo jugar a GTA VI en primera persona: así puedes activar este 'modo "
+    "secreto'",
+    "Cómo convertirte en creador de contenido de Nintendo",
+    "Dónde encontrar los mejores coches de GTA VI: puntos fijos, lista de "
+    "Randy y destacados",
+    "Dónde renovar PS Plus Essential al mejor precio: estas son las tiendas",
+    "Guía Hollow Knight: Silksong: Trucos, consejos y secretos",
+    "Guía de trofeos de GTA 6: cómo conseguirlos todos y desbloquear el "
+    "platino",
+    "Guía de retrocompatibilidad de Nintendo Switch 2: Qué pasa con tus "
+    "juegos físicos",
+    "Guía definitiva sobre GTA VI: trucos, códigos, misiones y el mapa "
+    "completo",
+)
+MUESTRA_OFERTAS = (
+    "Amazon adelanta el Black Friday 2026 con descuentos de hasta el 40% en "
+    "videojuegos",
+    "Amazon rebaja el precio de los lanzamientos más esperados de los "
+    "próximos meses",
+    "Aprovecha las ofertas Planeta de Descuentos en PS Store con sus nuevos "
+    "precios mínimos",
+    "Chollazo en Nintendo Switch 2 poco antes del Black Friday 2026",
+    "Las 14 ofertas en la PlayStation Store, de Resident Evil a Persona a "
+    "menos de 10 euros",
+    "MediaMarkt rebaja el precio de Nintendo Switch 2 a lo loco",
+    "Outlet de mandos DualSense en Amazon: rebajan varios colores en el "
+    "Black Friday anticipado",
+    "PlayStation Store rebaja el precio del juego mejor valorado de toda la "
+    "tienda de PS5: llévate Dispatch a precio reducido",
+    "PlayStation Store rompe el precio del mejor juego de la historia con un "
+    "75 % de descuento",
+    "PlayStation arranca sus Days of Play con descuentos en juegos, PS Plus "
+    "y hasta 100 euros menos en PS VR2",
+    "Seis años después, este RPG de acción sigue siendo un éxito: consigue "
+    "su Ultimate Edition por menos de 40 euros",
+    "Si estabas esperando para comprar la Nintendo Switch 2, esta oferta es "
+    "la señal que necesitabas",
+    "Va a volar: MediaMarkt rebaja el precio de PS5 Pro a un precio nunca "
+    "antes visto",
+)
+MUESTRA_SE_MANTIENEN = (
+    "Cómo Nintendo forjó el ADN visual de toda una generación de videojuegos",
+    "Sony rebaja el precio de la PS3 a 299 euros y anuncia una versión más "
+    "pequeña",
+    "Nintendo rebaja el precio mayorista de Switch 2 en Japón para fomentar "
+    "las ventas en tiendas físicas",
+    "Nintendo rebaja el precio de los juegos digitales de la Switch 2",
+    "Sony decidió una importante rebaja en el precio de la PlayStation 2",
+    "Xbox rebaja el precio del Game Pass Ultimate en 7 dólares tras subida "
+    "de precios de octubre",
+    "Microsoft anuncia los juegos de Game Pass para la primera mitad del mes "
+    "de noviembre",
+    "Anunciados los juegos de la segunda mitad de noviembre en Xbox Game Pass",
+    "PS Plus ofrece descuentos del 50% en las suscripciones para los "
+    "usuarios que cancelan en señal de protesta",
+    "PlayStation Plus ofrece descuentos a ciertos usuarios para intentar "
+    "frenar la sangría de las cancelaciones",
+    "Kojima Productions confirma que la saga Death Stranding ha superado los "
+    "28 millones de jugadores",
+    "Ubisoft despide a 166 empleados en sus estudios de Quebec y Montreal",
+    "Bandai Namco anuncia el cierre del estudio Reflector Entertainment",
+)
+
+
+class TestMuestraRealVideojuegos(unittest.TestCase):
+    def test_guias_de_la_muestra(self):
+        for titulo in MUESTRA_GUIAS:
+            with self.subTest(titulo=titulo):
+                self.assertEqual(motivo_videojuegos(titulo), "guia")
+
+    def test_ofertas_de_la_muestra(self):
+        for titulo in MUESTRA_OFERTAS:
+            with self.subTest(titulo=titulo):
+                self.assertEqual(motivo_videojuegos(titulo), "oferta")
+
+    def test_noticias_de_la_muestra_que_se_mantienen(self):
+        for titulo in MUESTRA_SE_MANTIENEN:
+            with self.subTest(titulo=titulo):
+                self.assertIsNone(motivo_videojuegos(titulo))
+
+    def test_como_o_donde_con_nombre_propio_no_es_guia(self):
+        for titulo in (
+            "Cómo Ubisoft perdió el rumbo con sus juegos de mundo abierto",
+            "Cómo GTA 6 ha cambiado la industria",
+            "Dónde Nintendo fabricará la Switch 2 tras los aranceles",
+        ):
+            with self.subTest(titulo=titulo):
+                self.assertIsNone(motivo_videojuegos(titulo))
+
+    def test_game_pass_no_es_la_tienda_game(self):
+        self.assertIsNone(
+            motivo_videojuegos("Xbox anuncia un descuento en Game Pass")
+        )
+        self.assertEqual(
+            motivo_videojuegos("GAME rebaja sus consolas este fin de semana"),
+            "oferta",
+        )
+
+    def test_la_tienda_puede_ir_antes_o_despues(self):
+        self.assertEqual(
+            motivo_videojuegos("Descuentos en juegos de Switch en la eShop"),
+            "oferta",
+        )
+        self.assertEqual(
+            motivo_videojuegos("Steam rebaja cientos de juegos indie"),
+            "oferta",
+        )
+
+    def test_menos_de_sin_euros_no_es_oferta(self):
+        self.assertIsNone(
+            motivo_videojuegos("GTA 6 se terminó en menos de 10 años")
+        )
+
+    # Limitaciones conocidas: se documentan para que se note si cambian.
+    def test_limitacion_noticias_de_industria_con_palabras_de_oferta(self):
+        for titulo in (
+            "Sony ofrece hasta 50% de descuento en suscripciones de "
+            "PlayStation Plus a jugadores que cancelan su membresía",
+            "PlayStation realiza ofertas selectivas para frenar las "
+            "cancelaciones en los planes PS Plus Extra y Premium",
+            "¿Sony te quitará los exclusivos que compraste con casi 100% de "
+            "descuento?",
+        ):
+            with self.subTest(titulo=titulo):
+                self.assertEqual(motivo_videojuegos(titulo), "oferta")
+
+    def test_limitacion_promocion_sin_palabras_de_chollo(self):
+        self.assertIsNone(
+            motivo_videojuegos(
+                "Promoción exclusiva de Nintendo Switch 2 en internet: cómo "
+                "aprovechar la rebaja"
+            )
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

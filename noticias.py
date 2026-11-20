@@ -999,6 +999,41 @@ RE_QUIZ_DEPORTES = re.compile(
     r"concurso de preguntas|concursos de preguntas|brainteaser)\b"
 )
 
+# Videojuegos: guías que se publican con forma de noticia. Se miran solo al
+# principio del título. "Cómo" y "Dónde" solo cuentan si les sigue una palabra
+# en minúscula (un verbo: "Cómo conseguir…", "Dónde está…"); con un nombre
+# propio es un reportaje ("Cómo Nintendo forjó…"). "Todos los…" solo cuenta con
+# logros, trofeos, coleccionables o secretos: "Todos los anuncios del Indie
+# World" es una noticia. Esta expresión distingue mayúsculas a propósito.
+RE_GUIA_VIDEOJUEGOS = re.compile(
+    r"^\s*[CcDd](?:[oó]mo|[oó]nde)\s+[a-záéíóúüñ]"
+    r"|(?i:^\s*gu[ií]as?\b|^\s*trucos?\b"
+    r"|^\s*tod[oa]s l[oa]s (?:logros|trofeos|coleccionables|secretos)\b)"
+)
+
+# Tiendas: "rebaja" o "descuento" junto a una tienda es un chollo; junto al
+# fabricante ("Sony rebaja el precio de PS5") es una noticia de la industria.
+# GAME (la cadena de tiendas) solo en mayúsculas, para no confundirla con
+# "Game Pass".
+_TIENDAS = (
+    r"(?:(?i:amazon|mediamarkt|ps store|playstation store|nintendo eshop|eshop"
+    r"|steam|microsoft store|xbox store|el corte ingl[eé]s|carrefour|fnac"
+    r"|aliexpress|instant gaming)|\bGAME\b)"
+)
+
+# Videojuegos: ofertas. Solo expresiones propias de chollos; "rebaja" o
+# "descuento" a secas no bastan.
+RE_OFERTA_VIDEOJUEGOS = re.compile(
+    r"(?i:\ben oferta\b|\bofertas?\b|\bchollo|\bprecios? m[ií]nimos?\b"
+    r"|\brebajad[oa]s\b|\blas rebajas\b|\brebajas de\b"
+    r"|\b(?:black friday|prime day|cyber monday|days of play)\b"
+    r"|\bmenos de \d[\d.,]* ?euros?\b|\bpor menos de\b.*\beuros?\b"
+    r"|\d+ ?% de descuento|\bhasta (?:un |el )?\d+ ?%|\bll[eé]vate\b"
+    r"|\bprecio reducido\b)"
+    rf"|{_TIENDAS}.*(?i:\brebaj|\bdescuent)"
+    rf"|(?i:\brebaj|\bdescuent)\w*.*{_TIENDAS}"
+)
+
 # En Gigantes el patrón de URL es la señal principal. Este título solo se usa
 # como respaldo para promociones muy concretas de libros, regalos o sorteos.
 # No incluye "suscripción" a propósito para no descartar noticias legítimas.
@@ -1056,6 +1091,13 @@ def motivo_descarte_contenido(noticia):
         titulo
     ):
         return "quiz"
+
+    # En videojuegos se busca la noticia de la industria: fuera guías y ofertas.
+    if categoria == "videojuegos":
+        if RE_GUIA_VIDEOJUEGOS.search(titulo):
+            return "guia"
+        if RE_OFERTA_VIDEOJUEGOS.search(titulo):
+            return "oferta"
 
     return None
 

@@ -33,7 +33,7 @@ class TestConfig(unittest.TestCase):
     def test_total_y_urls_unicas(self):
         urls = [fuente["url"] for _, fuente in self.fuentes]
 
-        self.assertEqual(len(urls), 43)
+        self.assertEqual(len(urls), 48)
         self.assertEqual(len(urls), len(set(urls)))
 
     def test_cinco_dias_economia(self):
@@ -208,9 +208,68 @@ class TestConfig(unittest.TestCase):
                 "https://feeds.as.com/mrss-s/pages/as/site/as.com/"
                 "section/futbol/portada/"
             ),
+            "https://www.anaitgames.com/feed",
+            "https://www.3djuegos.com/feedburner.xml",
+            "https://www.vidaextra.com/feedburner.xml",
+            "https://www.hobbyconsolas.com/rss",
         }
 
         self.assertEqual(con_campos, esperadas)
+
+    def test_categoria_de_videojuegos(self):
+        categoria = self.categorias["videojuegos"]
+
+        self.assertEqual(categoria["titulo"], "Videojuegos (industria)")
+        self.assertEqual(categoria["temas"], ["estudio de videojuegos"])
+        self.assertNotIn("max", categoria)
+        self.assertNotIn("temas_max", categoria)
+        self.assertEqual(
+            [fuente["nombre"] for fuente in categoria["fuentes"]],
+            ["Eurogamer.es", "AnaitGames", "3DJuegos", "Vida Extra", "HobbyConsolas"],
+        )
+        for fuente in categoria["fuentes"]:
+            with self.subTest(fuente=fuente["nombre"]):
+                self.assertEqual(fuente["idioma"], "es")
+                self.assertEqual(fuente["tipo"], "actualidad")
+
+    def test_videojuegos_excluye_secciones_que_no_son_industria(self):
+        esperadas = {
+            "https://www.eurogamer.es/feed": None,
+            "https://www.anaitgames.com/feed": ["/podcast/"],
+            "https://www.3djuegos.com/feedburner.xml": [
+                "/tv-series/",
+                "/manga-anime/",
+                "/3djuegos-trivia/",
+            ],
+            "https://www.vidaextra.com/feedburner.xml": [
+                "/cine/",
+                "/series/",
+                "/guias-y-trucos/",
+            ],
+            "https://www.hobbyconsolas.com/rss": [
+                "/hobbycine/",
+                "/recomendados/",
+                "/branded/",
+            ],
+        }
+
+        for url, excluir in esperadas.items():
+            with self.subTest(url=url):
+                self.assertEqual(self.por_url[url].get("excluir"), excluir)
+
+    def test_videojuegos_va_la_ultima(self):
+        # Al ser la última, la regla de misma historia entre categorías no le
+        # quita noticias a las categorías anteriores.
+        self.assertEqual(list(self.categorias)[-1], "videojuegos")
+
+    def test_las_fuentes_de_videojuegos_estan_en_candidatos(self):
+        candidatos = RUTA.with_name("feeds_candidatos.txt").read_text(
+            encoding="utf-8"
+        )
+
+        for fuente in self.categorias["videojuegos"]["fuentes"]:
+            with self.subTest(fuente=fuente["nombre"]):
+                self.assertIn(f"|{fuente['url']}", candidatos)
 
     def test_todas_las_fuentes_reales_son_validas(self):
         for categoria_id, fuente in self.fuentes:

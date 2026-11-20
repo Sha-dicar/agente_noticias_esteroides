@@ -74,6 +74,17 @@
         {"nombre": "NBAmaniacs", "url": "https://www.nbamaniacs.com/feed/", "idioma": "es", "tipo": "actualidad", "excluir": ["/previas/"]},
         {"nombre": "Gigantes del Basket", "url": "https://www.gigantes.com/feed/", "idioma": "es", "tipo": "actualidad", "max": 2, "excluir": ["/wnba/"]}
       ]
+    },
+    "videojuegos": {
+      "titulo": "Videojuegos (industria)",
+      "temas": ["estudio de videojuegos"],
+      "fuentes": [
+        {"nombre": "Eurogamer.es", "url": "https://www.eurogamer.es/feed", "idioma": "es", "tipo": "actualidad"},
+        {"nombre": "AnaitGames", "url": "https://www.anaitgames.com/feed", "idioma": "es", "tipo": "actualidad", "excluir": ["/podcast/"]},
+        {"nombre": "3DJuegos", "url": "https://www.3djuegos.com/feedburner.xml", "idioma": "es", "tipo": "actualidad", "excluir": ["/tv-series/", "/manga-anime/", "/3djuegos-trivia/"]},
+        {"nombre": "Vida Extra", "url": "https://www.vidaextra.com/feedburner.xml", "idioma": "es", "tipo": "actualidad", "excluir": ["/cine/", "/series/", "/guias-y-trucos/"]},
+        {"nombre": "HobbyConsolas", "url": "https://www.hobbyconsolas.com/rss", "idioma": "es", "tipo": "actualidad", "excluir": ["/hobbycine/", "/recomendados/", "/branded/"]}
+      ]
     }
   }
 }

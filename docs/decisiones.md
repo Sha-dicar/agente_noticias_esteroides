@@ -13,7 +13,7 @@
 - Algunos servidores devuelven gzip: se descomprime antes de analizar.
 
 ## Datos
-- Cinco categorias: datos, ia_programacion, actualidad_finanzas, futbol, baloncesto.
+- Seis categorias: datos, ia_programacion, actualidad_finanzas, futbol, baloncesto, videojuegos.
 - Cada fuente: nombre, url, idioma y tipo (actualidad, analisis, novedades, aprender).
 - Nombres de campos en espanol (titulo, enlace, fuente, fecha, categoria, tipo, idioma, descripcion).
 
@@ -78,3 +78,9 @@
 - Refactor: `procesar_fuente` devuelve un diccionario y la noticia ya no conserva `published_parsed`/`updated_parsed`.
 - Workflow: los valores externos llegan por `env:` y `RADAR_LIMITES` incluye `--imagenes 2`.
 - 689 pruebas en 22 archivos.
+
+## Hecho (20 nov)
+- Nueva categoria `videojuegos` ("Videojuegos (industria)"), la ultima del config para que la regla de misma historia entre categorias no quite noticias a las anteriores. Fuentes comprobadas con `comprobar_feeds.py`: Eurogamer.es y AnaitGames (las mas de industria), 3DJuegos, Vida Extra y HobbyConsolas, con `excluir` por seccion para quitar series, cine, anime, trivia, guias y contenido patrocinado. Tema de Google News: "industria del videojuego". Descartadas: Vandal (XML invalido), MeriStation (HTTP 403), Gamereactor España (sin fechas), IGN España y Areajugones (casi todo GTA 6 o guias). Total: 48 fuentes.
+- Filtros propios de videojuegos (en `motivo_descarte_contenido`, como los quizzes deportivos): guias por el inicio del titulo ("Como"/"Donde" solo si les sigue una palabra en minuscula, para no quitar reportajes como "Como Nintendo forjo..."; "Guia", "Truco(s)", "Todos los logros/trofeos/...") y ofertas solo con expresiones de chollo o con "rebaja"/"descuento" junto a una tienda. "Rebaja" o "descuento" a secas no bastan: "Sony rebaja el precio de la PS3" es una noticia de la industria. Medido sobre 490 titulos reales: 46 guias y 53 ofertas; la primera version habria tirado unas 15 noticias de industria. Quedan 3 noticias de industria mal clasificadas (descuentos de PS Plus a quien cancela) y 1 oferta que se escapa, documentadas en los tests.
+- El tema de Google News pasa a "estudio de videojuegos": "industria del videojuego" traia noticias institucionales y de salud. Una consulta con "despidos OR cierre OR adquisicion" daba mejores resultados, pero el radar pone cada tema entre comillas como frase exacta.
+- Pendiente de valorar con uso real: siguen entrando curiosidades de GTA 6 que no son de industria.
