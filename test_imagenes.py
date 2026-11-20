@@ -445,6 +445,169 @@ class TestMiniaturasPorUrl(unittest.TestCase):
         self.assertIn("texto", tipos)
 
 
+AVATAR_GITHUB = "https://avatars.githubusercontent.com/u/17031?s=60&v=4"
+JETPACK_395 = "https://i0.wp.com/example.com/wp-content/image.png?resize=395%2C112&ssl=1"
+JETPACK_1200 = "https://i0.wp.com/example.com/wp-content/image.png?resize=1200%2C675&ssl=1"
+
+
+def con_consulta(consulta, base="https://example.com/foto.jpg"):
+    return f"{base}?{consulta}"
+
+
+class TestMiniaturasPorConsulta(unittest.TestCase):
+    def pequena(self, url):
+        return fuentes._url_con_ancho_pequeno(url)
+
+    def test_los_dos_casos_reales_se_rechazan_en_todos_los_campos(self):
+        for url in (AVATAR_GITHUB, JETPACK_395):
+            with self.subTest(url=url):
+                self.assertTrue(self.pequena(url))
+                self.assertEqual(extraer({"media_thumbnail": [{"url": url}]}), [])
+                self.assertEqual(extraer({"summary": f'<img src="{url}">'}), [])
+                self.assertEqual(
+                    extraer(
+                        {
+                            "enclosures": [
+                                {"href": url, "type": "image/jpeg"}
+                            ]
+                        }
+                    ),
+                    [],
+                )
+
+    def test_la_version_grande_se_acepta(self):
+        self.assertFalse(self.pequena(JETPACK_1200))
+        self.assertEqual(
+            extraer({"media_thumbnail": [{"url": JETPACK_1200}]}),
+            [JETPACK_1200],
+        )
+
+    def test_cada_parametro_de_ancho_entero(self):
+        for nombre in ("s", "size", "w", "width", "maxwidth"):
+            with self.subTest(nombre=nombre):
+                self.assertTrue(self.pequena(con_consulta(f"{nombre}=100")))
+                self.assertFalse(self.pequena(con_consulta(f"{nombre}=800")))
+
+    def test_los_nombres_no_distinguen_mayusculas(self):
+        self.assertTrue(self.pequena(con_consulta("S=60")))
+        self.assertTrue(self.pequena(con_consulta("Width=100")))
+        self.assertTrue(self.pequena(con_consulta("RESIZE=100,50")))
+
+    def test_resize_y_fit_aceptan_coma_codificada_y_x(self):
+        for valor in ("100,50", "100%2C50", "100x50"):
+            for nombre in ("resize", "fit"):
+                with self.subTest(nombre=nombre, valor=valor):
+                    self.assertTrue(
+                        self.pequena(con_consulta(f"{nombre}={valor}"))
+                    )
+
+    def test_resize_usa_el_ancho_y_no_el_alto(self):
+        self.assertFalse(self.pequena(con_consulta("resize=800%2C100")))
+        self.assertTrue(self.pequena(con_consulta("resize=100%2C800")))
+
+    def test_acepta_px_y_espacios(self):
+        self.assertTrue(self.pequena(con_consulta("w=100px")))
+        self.assertTrue(self.pequena(con_consulta("w=%20100%20")))
+
+    def test_el_limite_399_se_rechaza_y_400_se_acepta(self):
+        self.assertTrue(self.pequena(con_consulta("w=399")))
+        self.assertFalse(self.pequena(con_consulta("w=400")))
+        self.assertTrue(self.pequena(con_consulta("resize=399%2C100")))
+        self.assertFalse(self.pequena(con_consulta("resize=400%2C100")))
+        self.assertEqual(fuentes.ANCHO_MINIMO_FOTO, 400)
+
+    def test_valores_que_no_son_un_tamano_no_rechazan(self):
+        for consulta in (
+            "w=50%25",
+            "w=abc",
+            "s=abc123def",
+            "w=",
+            "w",
+            "w=-5",
+            "w=1.5",
+            "w=0",
+            "s=0",
+            "resize=abc",
+            "resize=100",
+            "fit=100",
+            "size=200x100",
+        ):
+            with self.subTest(consulta=consulta):
+                self.assertFalse(self.pequena(con_consulta(consulta)))
+
+    def test_parametros_desconocidos_no_rechazan(self):
+        for consulta in ("ssl=1", "v=4", "quality=50", "h=100", "height=100"):
+            with self.subTest(consulta=consulta):
+                self.assertFalse(self.pequena(con_consulta(consulta)))
+
+    def test_basta_un_ancho_pequeno_entre_varios(self):
+        self.assertTrue(self.pequena(con_consulta("w=1200&s=60")))
+        self.assertTrue(self.pequena(con_consulta("w=100&w=1200")))
+        self.assertFalse(self.pequena(con_consulta("w=1200&ssl=1")))
+
+    def test_se_combina_con_la_ruta(self):
+        self.assertTrue(
+            self.pequena(
+                "https://ichef.bbci.co.uk/ace/standard/240/a.jpg?w=1200"
+            )
+        )
+        self.assertTrue(
+            self.pequena("https://example.com/foto-300x169.jpg?w=1200")
+        )
+        self.assertTrue(
+            self.pequena("https://example.com/foto-1024x576.jpg?w=100")
+        )
+        self.assertFalse(
+            self.pequena("https://example.com/foto-1024x576.jpg?w=1200")
+        )
+
+    def test_el_fragmento_y_la_ruta_no_se_confunden_con_la_consulta(self):
+        self.assertFalse(self.pequena("https://example.com/w=60/foto.jpg"))
+        self.assertFalse(self.pequena("https://example.com/foto.jpg#w=60"))
+
+    def test_url_mal_formada_no_falla(self):
+        for url in ("https://[::1/foto.jpg?w=10", "", "https://x.com/?w=10"):
+            with self.subTest(url=url):
+                self.pequena(url)
+
+    def test_si_la_miniatura_va_primero_se_usa_la_grande(self):
+        entrada = {
+            "media_thumbnail": [{"url": AVATAR_GITHUB}],
+            "summary": f'<img src="{JETPACK_1200}">',
+        }
+
+        self.assertEqual(extraer(entrada), [JETPACK_1200])
+
+    def test_solo_un_avatar_deja_imagen_en_none(self):
+        entrada = {
+            "title": "Release",
+            "link": "https://github.com/x/y/releases/tag/v1",
+            "summary": f'<p>Notas</p><img src="{AVATAR_GITHUB}">',
+        }
+
+        noticia = fuentes.normalizar_entrada(
+            entrada, "OpenCode", "cat", "novedades", "en", fuentes.limpiar_texto
+        )
+
+        self.assertIsNone(noticia["imagen"])
+
+    def test_el_analisis_cuenta_las_miniaturas_por_consulta(self):
+        resultado = fuentes.analizar_imagenes_html(
+            f'<img src="{AVATAR_GITHUB}"><img src="{JETPACK_395}">'
+            f'<img src="{JETPACK_1200}">'
+        )
+
+        self.assertEqual(resultado["aceptadas"], [JETPACK_1200])
+        self.assertEqual(resultado["descartadas_miniatura"], 2)
+
+        campos = fuentes.analizar_imagenes_campos(
+            {"media_thumbnail": [{"url": AVATAR_GITHUB}, {"url": JETPACK_1200}]}
+        )
+
+        self.assertEqual(campos["media_thumbnail"], [JETPACK_1200])
+        self.assertEqual(campos["miniaturas"], 1)
+
+
 class TestAnalisisDeImagenes(unittest.TestCase):
     def test_html_cuenta_cada_motivo_de_descarte(self):
         html = (

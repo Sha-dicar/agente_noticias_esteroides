@@ -20,17 +20,15 @@
 ## Reglas
 - Criterio funcional de `bozo`: solo es fallo si hay error de red/HTTP o cero entradas.
 - Las fechas no se inventan. Las noticias sin fecha se omiten con un aviso.
-- Orden: filtrar por antiguedad, ordenar por fecha y despues aplicar los limites.
+- Orden: filtrar por antiguedad, ordenar por fecha y despues aplicar los limites. Excepcion: las noticias de temas de Google News conservan el orden de relevancia del feed (`temas_orden`, por defecto `relevancia`).
 - Limites: `--max-fuente` (3) y `--max-categoria` (8). Una fuente que falla no detiene las demas.
-- Sin IA ni correo por ahora; duplicados exactos, historial local y Telegram ya implementados.
+- Sin IA ni correo por ahora; duplicados exactos, misma historia con titulares distintos, historial local, temas de Google News y Telegram ya implementados.
 
 ## Pendiente
 - Aplicar gzip tambien en `comprobar_feeds.py`.
-- Deuda tecnica: la noticia conserva `published_parsed`/`updated_parsed` solo para reutilizar el filtro.
-- Verificar que los canales de YouTube (MoureDev TV, midulive, Dot CSV Lab) son los deseados.
-- Temas de Google News dentro de cada categoria.
-- Quitar el "Leer" final de las descripciones de Marca.
+- Revisar los canales de YouTube configurados (MoureDev, midudev, Dot CSV Lab, Guy in a Cube).
 - Relevancia estacional del baloncesto, traduccion, resumen con IA, correo, X.
+- Decidir si los temas de Google News se consultan por separado (una peticion por tema) para que uno no domine.
 - Crear la rama `historial` y ejecutar el workflow en GitHub por primera vez.
 - Configurar secretos y la variable `RADAR_PRODUCCION_ACTIVA` en GitHub.
 
@@ -42,11 +40,9 @@
 - Reparto por turnos entre fuentes (el orden por fecha premia a la que mas publica).
 
 ## Pendiente nuevo
-- Canales de YouTube probablemente secundarios (midulive sin videos desde junio).
-- Excluir Shorts de YouTube y directos de Sky Sports.
-- Revisar si BBC Premier League repite BBC Sport futbol.
+- Revisar si BBC Premier League repite BBC Sport futbol (atenuado con `max` 1 en BBC Sport futbol y con la deteccion de misma historia).
 - Pendiente: prioridad por fuente o categoria (las fuentes economicas en espanol no entran en Actualidad).
-- Pendiente: filtros de relevancia (Ars Technica IA trae noticias fuera de tema) y excluir live blogs de Sky.
+- Pendiente: filtros de relevancia (Ars Technica IA trae noticias fuera de tema) y excluir live blogs de otras fuentes (Sky ya excluye `/live/` y `/live-blog/`).
 
 ## Hecho (3 nov)
 - Radar con 32 fuentes.
@@ -68,3 +64,17 @@
 ## Preparado (14 nov)
 - Las ejecuciones programadas usarán `historial=si` cuando `RADAR_PRODUCCION_ACTIVA=true`; si la producción está desactivada, seguirán con `modo=desactivado` e `historial=no`. Las ejecuciones manuales conservan su comportamiento.
 - El cambio está preparado localmente. La activación efectiva queda pendiente de crear y publicar la rama `historial` con `datos/historial.json`, configurar los secretos y la variable `RADAR_PRODUCCION_ACTIVA`, y publicar estos cambios.
+
+## Hecho (16-19 nov)
+- Fuentes: 43 en `config.json`. Se quitan BBC News World (repetia BBC Mundo) y Dot CSV (YouTube) (inactiva); Marca futbol (feed congelado desde abril de 2025) se sustituye por AS futbol. `excluir` nuevos en BBC (`/videos/`), The Verge, AS futbol, Gigantes, Xataka, NBAmaniacs y Sky; `max` 1 en BBC Sport futbol y Simon Willison. `validar_fuente` exige `url` http(s) y un `tipo` valido.
+- Temas de Google News en el radar: una consulta por categoria con los temas unidos por OR; hasta `temas_max` (2 por defecto) noticias extra al final de la categoria, sin quitar huecos a los feeds directos; conservan el orden de relevancia de Google (`temas_orden`); `temas_excluir` descarta por titulo o medio; un unico reintento tras 10 s ante un 429; `--sin-temas` lo desactiva. Medido: el orden de Google no es cronologico (edad mediana de las 10 primeras ~12,6 h frente a ~3 h por fecha) y con OR un tema puede dominar. La consulta por tema se estudio y no se aplico.
+- Misma historia: titulares de medios distintos con al menos 2 palabras distintivas y menos de 48 h de diferencia. Tambien entre categorias (cobertura minima del 60 %, gana la primera categoria del config) y contra el historial. En Google News el medio es el nombre de la fuente. Es generosa a proposito: se prefirio agrupar sagas a perderlas, a costa de algun falso positivo.
+- Los marcadores "(sin enlace)" y "(sin titulo)" ya no se usan como clave de duplicados ni del historial.
+- Imagenes: se descartan las que declaran en la URL un ancho menor de 400 px (ruta y parametros de consulta). Encabezado de categoria en cada foto de Telegram.
+- Descripciones: entidades escapadas dos veces, creditos de foto, `Tags:` y enlaces internos de fuentes concretas, y publicidad inicial de YouTube (parrafos con URL o "cupon").
+- Fuentes dormidas: aviso (no error) si la entrada mas reciente supera 60 dias (antes 30).
+- Descarga de feeds limitada a 5 MB (tambien descomprimido). Telegram reintenta una vez ante un 429 segun `retry_after`.
+- `--detalle` lista las noticias descartadas por duplicada o misma historia con su pareja. El historial se indexa una vez por ejecucion.
+- Refactor: `procesar_fuente` devuelve un diccionario y la noticia ya no conserva `published_parsed`/`updated_parsed`.
+- Workflow: los valores externos llegan por `env:` y `RADAR_LIMITES` incluye `--imagenes 2`.
+- 689 pruebas en 22 archivos.

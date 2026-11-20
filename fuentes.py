@@ -696,14 +696,54 @@ _RE_ANCHO_SUFIJO = re.compile(
 )
 
 
-def _url_con_ancho_pequeno(url):
-    """Indica si la ruta de la URL declara un ancho menor que el mínimo.
+# Parámetros de la consulta que declaran el ancho como un entero (con o sin
+# "px"): GitHub y Gravatar usan ?s=60, otros sitios ?w=300 o ?width=300.
+_PARAMETROS_ANCHO = frozenset({"s", "size", "w", "width", "maxwidth"})
 
-    Solo se lee el texto de la URL: no se hace ninguna petición de red, así que
-    una miniatura sin pistas de tamaño en la URL no se detecta.
+# Parámetros que declaran ancho y alto, como ?resize=395%2C112 (Jetpack, i0.wp.com)
+# o ?fit=395,112; el primer número es el ancho.
+_PARAMETROS_ANCHO_Y_ALTO = frozenset({"resize", "fit"})
+
+_RE_ANCHO_ENTERO = re.compile(r"(\d+)(?:px)?", re.IGNORECASE)
+_RE_ANCHO_Y_ALTO = re.compile(r"(\d+)[,x]\d+", re.IGNORECASE)
+
+
+def _anchos_de_la_consulta(consulta):
+    """Devuelve los anchos (> 0) que declaran los parámetros de la consulta.
+
+    Los valores que no son un tamaño en píxeles (porcentajes, firmas, texto,
+    vacíos) se ignoran: ante la duda no se rechaza nada.
+    """
+    anchos = []
+    for nombre, valor in urllib.parse.parse_qsl(consulta):
+        nombre = nombre.strip().lower()
+        valor = valor.strip()
+
+        if nombre in _PARAMETROS_ANCHO:
+            coincidencia = _RE_ANCHO_ENTERO.fullmatch(valor)
+        elif nombre in _PARAMETROS_ANCHO_Y_ALTO:
+            coincidencia = _RE_ANCHO_Y_ALTO.fullmatch(valor)
+        else:
+            continue
+
+        if coincidencia and int(coincidencia.group(1)) > 0:
+            anchos.append(int(coincidencia.group(1)))
+    return anchos
+
+
+def _url_con_ancho_pequeno(url):
+    """Indica si la URL declara un ancho menor que el mínimo.
+
+    Se leen la ruta (segmentos de BBC y sufijos _NxM.jpg) y los parámetros de
+    la consulta (?s=60, ?resize=395%2C112, ?w=300...). Basta con que cualquier
+    ancho declarado sea menor que ANCHO_MINIMO_FOTO. Solo se lee el texto de la
+    URL: no se hace ninguna petición de red, así que una miniatura sin pistas
+    de tamaño en la URL no se detecta.
     """
     try:
-        ruta = urllib.parse.urlsplit(url.strip()).path
+        partes = urllib.parse.urlsplit(url.strip())
+        ruta = partes.path
+        consulta = partes.query
     except ValueError:
         return False
 
@@ -711,6 +751,7 @@ def _url_con_ancho_pequeno(url):
     sufijo = _RE_ANCHO_SUFIJO.search(ruta)
     if sufijo:
         anchos.append(int(sufijo.group(1)))
+    anchos.extend(_anchos_de_la_consulta(consulta))
 
     return any(ancho < ANCHO_MINIMO_FOTO for ancho in anchos)
 
@@ -873,26 +914,44 @@ _PALABRAS_VACIAS = frozenset(
 )
 
 
+# Los números también identifican una historia ("20.000 puntos", "1.286 euros"):
+# cuentan si tienen al menos estos dígitos (sin separadores de millares) y no
+# son un año.
+DIGITOS_MINIMOS_NUMERO_CLAVE = 4
+_RE_SEPARADOR_MILLARES = re.compile(r"(?<=\d)[.,](?=\d{3}(?!\d))")
+_RE_ANIO = re.compile(r"(19|20)\d\d")
+
+
 def palabras_clave(titulo):
     """Devuelve las palabras distintivas de un título, como conjunto.
 
     Se pasan a minúsculas y sin tildes, se queda solo con letras y números, se
-    recorta la 's' final (plural) y se descartan las palabras cortas, las solo
-    numéricas y las de _PALABRAS_VACIAS.
+    recorta la 's' final (plural) y se descartan las palabras cortas y las de
+    _PALABRAS_VACIAS. Los números se unen sin separador de millares
+    ("20.000" -> "20000") y cuentan si tienen DIGITOS_MINIMOS_NUMERO_CLAVE o
+    más dígitos y no son un año.
     """
     if not isinstance(titulo, str):
         return frozenset()
 
     texto = unicodedata.normalize("NFKD", titulo.lower())
     texto = "".join(c for c in texto if not unicodedata.combining(c))
+    texto = _RE_SEPARADOR_MILLARES.sub("", texto)
 
     palabras = set()
     for palabra in re.findall(r"[a-z0-9]+", texto):
+        if palabra.isdigit():
+            if (
+                len(palabra) >= DIGITOS_MINIMOS_NUMERO_CLAVE
+                and not _RE_ANIO.fullmatch(palabra)
+            ):
+                palabras.add(palabra)
+            continue
+
         if len(palabra) > 4 and palabra.endswith("s"):
             palabra = palabra[:-1]
         if (
             len(palabra) < LONGITUD_MINIMA_PALABRA_CLAVE
-            or palabra.isdigit()
             or palabra in _PALABRAS_VACIAS
         ):
             continue

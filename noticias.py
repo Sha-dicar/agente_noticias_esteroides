@@ -36,6 +36,11 @@ TEMAS_MAX_POR_DEFECTO = 2
 CANDIDATAS_TEMAS = 10
 NOMBRE_FUENTE_TEMAS = "Google News (temas)"
 
+# Orden de las noticias de temas: "relevancia" conserva el del feed de Google
+# News y "fecha" las ordena por fecha, de la más reciente a la más antigua.
+ORDENES_TEMAS = ("relevancia", "fecha")
+ORDEN_TEMAS_POR_DEFECTO = "relevancia"
+
 # Si Google News responde 429 (demasiadas peticiones), se espera esto y se
 # reintenta una sola vez; si vuelve a fallar, es un aviso como cualquier fuente.
 ESPERA_REINTENTO_429 = 10
@@ -71,6 +76,16 @@ def fuente_de_temas(categoria):
         # duplicados de los feeds directos y se descartarán después.
         "max": CANDIDATAS_TEMAS,
         "google_news": True,
+        # Textos que descartan una noticia si aparecen en su título o en el
+        # nombre de su medio (ver coincide_titulo_o_medio, más abajo).
+        "temas_excluir": list(categoria.get("temas_excluir") or []),
+        # Google News devuelve el feed en su propio orden de relevancia: por
+        # defecto se conserva en lugar de reordenar por fecha, que favorecía
+        # notas recién publicadas y poco relevantes.
+        "conservar_orden": (
+            categoria.get("temas_orden", ORDEN_TEMAS_POR_DEFECTO)
+            != "fecha"
+        ),
     }
 
 
@@ -136,7 +151,7 @@ def mostrar_noticias(noticias, max_descripcion):
             noticia, limpiar_descripcion
         )
         descripcion = limpiar_descripcion_noticia(
-            titulo, descripcion, fuente
+            titulo, descripcion, fuente, noticia.get("link") or ""
         )
         descripcion = recortar(descripcion, max_descripcion)
 
@@ -289,6 +304,28 @@ def validar_config(datos, ruta):
                 )
                 return None
 
+        # "temas_excluir" es opcional y se valida igual que "excluir" de las
+        # fuentes: una lista (puede ser vacía) de textos no vacíos.
+        if "temas_excluir" in categoria:
+            textos = categoria["temas_excluir"]
+            if not isinstance(textos, list) or any(
+                not isinstance(texto, str) or not texto.strip()
+                for texto in textos
+            ):
+                print(
+                    f"En '{ruta}', la categoría '{categoria_id}' debe tener "
+                    '"temas_excluir" como una lista de textos no vacíos.'
+                )
+                return None
+
+        if "temas_orden" in categoria:
+            if categoria["temas_orden"] not in ORDENES_TEMAS:
+                print(
+                    f"En '{ruta}', la categoría '{categoria_id}' debe tener "
+                    '"temas_orden" como "relevancia" o "fecha".'
+                )
+                return None
+
         if "temas_max" in categoria:
             maximo_temas = categoria["temas_max"]
             if (
@@ -398,6 +435,39 @@ def quitar_boilerplate(texto):
     return COLETILLAS.sub("", texto).rstrip()
 
 
+# YouTube: las descripciones suelen empezar con párrafos de publicidad que
+# llevan enlaces o hablan de un cupón. Una URL es http://, https:// o www.
+RE_URL_EN_TEXTO = re.compile(r"(?i)\b(?:https?://|www\.)\S+")
+RE_CUPON = re.compile(r"(?i)\bcup[oó]n(?:es)?\b")
+
+
+def _es_enlace_de_youtube(enlace):
+    """Indica si el enlace es de youtube.com o de uno de sus subdominios."""
+    try:
+        host = urllib.parse.urlsplit(enlace or "").hostname or ""
+    except ValueError:
+        return False
+    host = host.lower()
+    return host == "youtube.com" or host.endswith(".youtube.com")
+
+
+def quitar_publicidad_inicial_youtube(descripcion):
+    """Quita los párrafos iniciales con una URL o la palabra "cupón".
+
+    Se quita desde el principio hasta el primer párrafo que no los tenga; los
+    párrafos posteriores no se tocan, aunque lleven URLs. Si todos coinciden,
+    devuelve una descripción vacía.
+    """
+    parrafos = descripcion.strip().split("\n\n")
+    primero_util = 0
+    while primero_util < len(parrafos) and (
+        RE_URL_EN_TEXTO.search(parrafos[primero_util])
+        or RE_CUPON.search(parrafos[primero_util])
+    ):
+        primero_util += 1
+    return "\n\n".join(parrafos[primero_util:]).strip()
+
+
 def quitar_titulo_repetido(titulo, descripcion, fuente):
     """Quita el título inicial de la descripción y deja el resto útil."""
     titulo_cmp = " ".join(titulo.split())
@@ -438,9 +508,14 @@ def quitar_titulo_repetido(titulo, descripcion, fuente):
     return resto.strip()
 
 
-def limpiar_descripcion_noticia(titulo, descripcion, fuente):
-    """Quita coletillas y título repetido, dejando el texto listo para mostrar."""
+def limpiar_descripcion_noticia(titulo, descripcion, fuente, enlace=""):
+    """Quita coletillas y título repetido, dejando el texto listo para mostrar.
+
+    Si el `enlace` es de youtube.com, quita además la publicidad inicial.
+    """
     descripcion = quitar_boilerplate(descripcion)
+    if _es_enlace_de_youtube(enlace):
+        descripcion = quitar_publicidad_inicial_youtube(descripcion)
     return quitar_titulo_repetido(titulo, descripcion, fuente)
 
 
@@ -465,15 +540,44 @@ def _clave_repetida(clave, *conjuntos):
     return clave is not None and any(clave in conjunto for conjunto in conjuntos)
 
 
-def quitar_duplicadas(noticias, enlaces_vistos, titulos_vistos):
+def _pareja_de(clave, *mapas):
+    """Devuelve la noticia asociada a una clave en el primer diccionario que la
+    tenga, o None (por ejemplo, si el mapa es un simple conjunto de claves)."""
+    if clave is None:
+        return None
+    for mapa in mapas:
+        if isinstance(mapa, dict) and clave in mapa:
+            return mapa[clave]
+    return None
+
+
+def _descarte(motivo, noticia, pareja):
+    """Describe una noticia descartada y con cuál coincidió (None si no se sabe).
+
+    `pareja` es una noticia o cualquier diccionario con "titulo" y "fuente".
+    """
+    return {
+        "motivo": motivo,
+        "titulo": noticia["titulo"],
+        "fuente": noticia["fuente"],
+        "coincide_titulo": pareja.get("titulo") if pareja else None,
+        "coincide_fuente": pareja.get("fuente") if pareja else None,
+        "coincide_categoria": pareja.get("categoria") if pareja else None,
+    }
+
+
+def quitar_duplicadas(noticias, enlaces_vistos, titulos_vistos, descartes=None):
     """Quita duplicados por enlace o título, conservando el orden.
 
     No modifica los sets recibidos: solo marca como vistas las noticias que
     se van a mostrar. Dentro de la propia lista también se deduplica.
+
+    Si se pasa la lista `descartes`, se añade a ella cada noticia quitada con
+    la noticia con la que coincidió (solo para --detalle).
     """
     unicas = []
-    enlaces_locales = set()
-    titulos_locales = set()
+    enlaces_locales = {}
+    titulos_locales = {}
 
     for noticia in noticias:
         enlace = fuentes.clave_enlace(noticia["enlace"])
@@ -483,12 +587,17 @@ def quitar_duplicadas(noticias, enlaces_vistos, titulos_vistos):
             _clave_repetida(enlace, enlaces_vistos, enlaces_locales)
             or _clave_repetida(titulo, titulos_vistos, titulos_locales)
         ):
+            if descartes is not None:
+                pareja = _pareja_de(
+                    enlace, enlaces_locales, enlaces_vistos
+                ) or _pareja_de(titulo, titulos_locales, titulos_vistos)
+                descartes.append(_descarte("duplicada", noticia, pareja))
             continue
 
         if enlace is not None:
-            enlaces_locales.add(enlace)
+            enlaces_locales[enlace] = noticia
         if titulo is not None:
-            titulos_locales.add(titulo)
+            titulos_locales[titulo] = noticia
         unicas.append(noticia)
 
     return unicas
@@ -502,35 +611,92 @@ def quitar_duplicadas(noticias, enlaces_vistos, titulos_vistos):
 PALABRAS_MISMA_HISTORIA = 2
 HORAS_MISMA_HISTORIA = 48
 
+# Entre categorías distintas se exige además que las palabras compartidas sean
+# al menos esta fracción de las palabras distintivas del titular que menos
+# tiene. Evita agrupar, por ejemplo, fútbol y baloncesto por vocabulario
+# genérico ("resumen", "resultado"). Dentro de una categoría no se exige.
+COBERTURA_MINIMA_ENTRE_CATEGORIAS = 0.6
+
+
+HOST_GOOGLE_NEWS = "news.google.com"
+
 
 def _medio(enlace, fuente):
-    """Identifica el medio por el host del enlace (sin 'www.'); si no hay
-    enlace usable, por el nombre de la fuente."""
+    """Identifica el medio por el host del enlace (sin 'www.').
+
+    Si no hay enlace usable, o si el host es el de Google News (donde todas las
+    noticias comparten host), se usa el nombre de la fuente, que en las noticias
+    de Google News es el medio real. El nombre se compara sin distinguir
+    mayúsculas ni espacios repetidos.
+    """
+    # Un valor que no es texto (por ejemplo, en un historial corrupto) se trata
+    # como si no hubiera enlace.
+    if not isinstance(enlace, str):
+        enlace = ""
     try:
-        host = urllib.parse.urlsplit(enlace or "").hostname or ""
+        host = urllib.parse.urlsplit(enlace).hostname or ""
     except ValueError:
         host = ""
     host = host.lower()
     if host.startswith("www."):
         host = host[4:]
-    return host or (fuente or "")
+
+    if host and host != HOST_GOOGLE_NEWS:
+        return host
+
+    nombre = " ".join(str(fuente or "").split()).casefold()
+    return nombre or host
 
 
-def misma_historia(titulo_a, medio_a, titulo_b, medio_b):
+def misma_historia(
+    titulo_a, medio_a, titulo_b, medio_b, cobertura_minima=0.0
+):
     """Indica si dos titulares de medios distintos cuentan la misma historia.
 
     Dos noticias del mismo medio nunca se consideran la misma historia: un
     medio puede publicar varias piezas sobre un mismo tema.
+
+    Si se indica `cobertura_minima`, las palabras compartidas deben ser al
+    menos esa fracción de las palabras distintivas del titular que menos tiene.
     """
+    return _comparten_historia(
+        fuentes.palabras_clave(titulo_a),
+        medio_a,
+        fuentes.palabras_clave(titulo_b),
+        medio_b,
+        cobertura_minima,
+    )
+
+
+def _comparten_historia(
+    palabras_a, medio_a, palabras_b, medio_b, cobertura_minima=0.0
+):
+    """Igual que misma_historia, pero con las palabras ya calculadas."""
     if medio_a and medio_a == medio_b:
         return False
 
-    comunes = fuentes.palabras_clave(titulo_a) & fuentes.palabras_clave(titulo_b)
-    return len(comunes) >= PALABRAS_MISMA_HISTORIA
+    comunes = palabras_a & palabras_b
+    if len(comunes) < PALABRAS_MISMA_HISTORIA:
+        return False
+
+    if cobertura_minima:
+        menor = min(len(palabras_a), len(palabras_b))
+        return len(comunes) / menor >= cobertura_minima
+    return True
+
+
+def _cobertura_para(categoria_a, categoria_b):
+    """Cobertura mínima que se exige según sean o no de la misma categoría."""
+    if categoria_a == categoria_b:
+        return 0.0
+    return COBERTURA_MINIMA_ENTRE_CATEGORIAS
 
 
 def _misma_historia_noticias(noticia, otra):
-    """Compara dos noticias del radar: titular, medio y cercanía en el tiempo."""
+    """Compara dos noticias del radar: titular, medio y cercanía en el tiempo.
+
+    Si son de categorías distintas, se aplica la cobertura mínima.
+    """
     if abs(noticia["fecha"] - otra["fecha"]) > HORAS_MISMA_HISTORIA * 3600:
         return False
     return misma_historia(
@@ -538,27 +704,23 @@ def _misma_historia_noticias(noticia, otra):
         _medio(noticia["enlace"], noticia["fuente"]),
         otra["titulo"],
         _medio(otra["enlace"], otra["fuente"]),
+        _cobertura_para(noticia.get("categoria"), otra.get("categoria")),
     )
 
 
-def historia_ya_entregada(noticia, registro):
-    """Indica si el historial ya contiene la misma historia en su categoría.
+def _recientes_del_historial(registro, con_palabras=True):
+    """Prepara las entradas del historial vistas en las últimas
+    HORAS_MISMA_HISTORIA horas, en su orden, para compararlas.
 
-    Solo se miran las entradas vistas en las últimas HORAS_MISMA_HISTORIA horas.
-    Sin esto, la noticia descartada por repetir la historia de otra volvería a
-    salir en la ejecución siguiente, cuando la otra ya figura como vista.
+    De cada una se guardan, ya calculados, su medio y (si `con_palabras`) sus
+    palabras distintivas; sin ellas se calculan al comparar. Las entradas que no
+    son diccionarios o que no tienen una fecha válida en "visto" se ignoran.
     """
-    if not registro:
-        return False
-
     limite = time.time() - HORAS_MISMA_HISTORIA * 3600
-    medio = _medio(noticia["enlace"], noticia["fuente"])
+    recientes = []
 
     for entrada in registro["noticias"]:
-        if (
-            not isinstance(entrada, dict)
-            or entrada.get("categoria") != noticia.get("categoria")
-        ):
+        if not isinstance(entrada, dict):
             continue
         try:
             visto = datetime.fromisoformat(entrada["visto"])
@@ -569,19 +731,91 @@ def historia_ya_entregada(noticia, registro):
         except (KeyError, TypeError, ValueError):
             continue
 
-        if misma_historia(
-            noticia["titulo"],
-            medio,
-            entrada.get("titulo") or "",
-            _medio(entrada.get("clave_enlace"), entrada.get("fuente")),
-        ):
-            return True
+        recientes.append(
+            {
+                "entrada": entrada,
+                "palabras": (
+                    fuentes.palabras_clave(entrada.get("titulo") or "")
+                    if con_palabras
+                    else None
+                ),
+                "medio": _medio(entrada.get("clave_enlace"), entrada.get("fuente")),
+                "categoria": entrada.get("categoria"),
+            }
+        )
 
-    return False
+    return recientes
+
+
+def preparar_indice_historial(registro):
+    """Prepara, una sola vez por ejecución, lo necesario para comparar cada
+    noticia con el historial sin recorrerlo entero cada vez.
+
+    Devuelve los conjuntos de claves de enlace y título (para historial.
+    esta_vista) y la lista de entradas recientes (para historia_ya_entregada).
+    No modifica el registro ni su formato en disco.
+    """
+    indice = historial.crear_indice(registro)
+    indice["recientes"] = _recientes_del_historial(registro)
+    return indice
+
+
+def historia_ya_entregada(noticia, registro, indice=None):
+    """Indica si el historial ya contiene la misma historia, de cualquier
+    categoría.
+
+    Solo se miran las entradas vistas en las últimas HORAS_MISMA_HISTORIA horas.
+    Sin esto, la noticia descartada por repetir la historia de otra volvería a
+    salir en la ejecución siguiente, cuando la otra ya figura como vista. Si la
+    entrada es de otra categoría se aplica la cobertura mínima.
+
+    `indice` es el resultado de preparar_indice_historial; sin él se prepara
+    en cada llamada, con el mismo resultado pero más despacio.
+    """
+    return _entrada_misma_historia(noticia, registro, indice) is not None
+
+
+def _entrada_misma_historia(noticia, registro, indice=None):
+    """Devuelve la entrada del historial que cuenta la misma historia, o None."""
+    if not registro:
+        return None
+
+    if indice is not None:
+        recientes = indice["recientes"]
+    else:
+        # Sin índice, las palabras de cada entrada se calculan al comparar.
+        recientes = _recientes_del_historial(registro, con_palabras=False)
+
+    palabras = fuentes.palabras_clave(noticia["titulo"])
+    medio = _medio(noticia["enlace"], noticia["fuente"])
+    categoria = noticia.get("categoria")
+
+    for reciente in recientes:
+        palabras_entrada = reciente["palabras"]
+        if palabras_entrada is None:
+            palabras_entrada = fuentes.palabras_clave(
+                reciente["entrada"].get("titulo") or ""
+            )
+        if _comparten_historia(
+            palabras,
+            medio,
+            palabras_entrada,
+            reciente["medio"],
+            _cobertura_para(categoria, reciente["categoria"]),
+        ):
+            return reciente["entrada"]
+
+    return None
 
 
 def repartir_por_turnos(
-    listas_fuente, maximo, enlaces_vistos, titulos_vistos, previas=None
+    listas_fuente,
+    maximo,
+    enlaces_vistos,
+    titulos_vistos,
+    previas=None,
+    descartes=None,
+    ordenar=True,
 ):
     """Elige noticias por turnos entre fuentes.
 
@@ -597,6 +831,14 @@ def repartir_por_turnos(
     ejemplo, las de los feeds directos cuando se reparten las de los temas):
     no se devuelven ni cuentan para `maximo`, pero sí se comparan para no
     repetirlas.
+
+    `enlaces_vistos` y `titulos_vistos` pueden ser conjuntos de claves o
+    diccionarios clave -> noticia; con diccionarios, el detalle sabe con qué
+    noticia ya mostrada coincidió una duplicada. Si se pasa la lista
+    `descartes`, se añade a ella cada noticia descartada (solo para --detalle).
+
+    Por defecto las elegidas se devuelven ordenadas por fecha; con
+    `ordenar=False` se conserva el orden en que se eligieron (el de cada lista).
     """
     listas = [lista for lista in listas_fuente if lista]
     listas.sort(key=lambda lista: lista[0]["fecha"], reverse=True)
@@ -605,16 +847,15 @@ def repartir_por_turnos(
     elegidas = []
     duplicadas = 0
     misma_historia_repetida = 0
-    enlaces_elegidos = {
-        clave
-        for clave in (fuentes.clave_enlace(p["enlace"]) for p in previas)
-        if clave is not None
-    }
-    titulos_elegidos = {
-        clave
-        for clave in (fuentes.clave_titulo(p["titulo"]) for p in previas)
-        if clave is not None
-    }
+    enlaces_elegidos = {}
+    titulos_elegidos = {}
+    for previa in previas:
+        clave_e = fuentes.clave_enlace(previa["enlace"])
+        clave_t = fuentes.clave_titulo(previa["titulo"])
+        if clave_e is not None:
+            enlaces_elegidos[clave_e] = previa
+        if clave_t is not None:
+            titulos_elegidos[clave_t] = previa
     turno = 0
 
     while len(elegidas) < maximo:
@@ -632,19 +873,33 @@ def repartir_por_turnos(
                 or _clave_repetida(titulo, titulos_vistos, titulos_elegidos)
             ):
                 duplicadas += 1
+                if descartes is not None:
+                    pareja = _pareja_de(
+                        enlace, enlaces_elegidos, enlaces_vistos
+                    ) or _pareja_de(titulo, titulos_elegidos, titulos_vistos)
+                    descartes.append(_descarte("duplicada", noticia, pareja))
                 continue
 
-            if any(
-                _misma_historia_noticias(noticia, otra)
-                for otra in previas + elegidas
-            ):
+            coincidente = next(
+                (
+                    otra
+                    for otra in previas + elegidas
+                    if _misma_historia_noticias(noticia, otra)
+                ),
+                None,
+            )
+            if coincidente is not None:
                 misma_historia_repetida += 1
+                if descartes is not None:
+                    descartes.append(
+                        _descarte("misma_historia", noticia, coincidente)
+                    )
                 continue
 
             if enlace is not None:
-                enlaces_elegidos.add(enlace)
+                enlaces_elegidos[enlace] = noticia
             if titulo is not None:
-                titulos_elegidos.add(titulo)
+                titulos_elegidos[titulo] = noticia
             elegidas.append(noticia)
             if len(elegidas) >= maximo:
                 break
@@ -653,7 +908,8 @@ def repartir_por_turnos(
             break
         turno += 1
 
-    elegidas.sort(key=lambda noticia: noticia["fecha"], reverse=True)
+    if ordenar:
+        elegidas.sort(key=lambda noticia: noticia["fecha"], reverse=True)
     return elegidas, duplicadas, misma_historia_repetida
 
 
@@ -712,6 +968,25 @@ def esta_excluida(noticia, excluir):
     for texto in excluir:
         patron = texto.lower()
         if patron in titulo or patron in enlace:
+            return True
+    return False
+
+
+def coincide_titulo_o_medio(noticia, textos):
+    """Devuelve True si algún texto aparece en el título o en el medio.
+
+    El medio es el nombre de la fuente (en las noticias de Google News, el
+    medio real). La comparación no distingue mayúsculas, pero sí tildes. Una
+    lista vacía o ausente no excluye nada.
+    """
+    if not textos:
+        return False
+
+    titulo = (noticia.get("titulo") or "").lower()
+    medio = (noticia.get("fuente") or "").lower()
+    for texto in textos:
+        patron = texto.lower()
+        if patron in titulo or patron in medio:
             return True
     return False
 
@@ -788,10 +1063,19 @@ def motivo_descarte_contenido(noticia):
 # Una fuente que descarga bien pero cuya entrada más reciente supera estos
 # días se considera "dormida" (por ejemplo, un feed congelado). Es solo un
 # aviso: no cuenta como error.
-DIAS_FUENTE_DORMIDA = 30
+DIAS_FUENTE_DORMIDA = 60
 
 
-def procesar_fuente(fuente, categoria, dias, maximo, limpiar, registro):
+def procesar_fuente(
+    fuente,
+    categoria,
+    dias,
+    maximo,
+    limpiar,
+    registro,
+    detalle=False,
+    indice=None,
+):
     """Descarga una fuente y devuelve un diccionario con el resultado.
 
     Claves:
@@ -802,6 +1086,13 @@ def procesar_fuente(fuente, categoria, dias, maximo, limpiar, registro):
     - "dormida": None, o {"fuente", "dias"} si la entrada más reciente supera
       DIAS_FUENTE_DORMIDA días.
     - "motivo": None si la fuente se procesó bien, o el texto del fallo.
+    - "descartes": solo con `detalle=True`; lista de noticias descartadas por
+      duplicadas o por contar la misma historia que una del historial, cada
+      una con la noticia con la que coincidió.
+
+    `indice` es el resultado de preparar_indice_historial(registro); si hay
+    historial y no se pasa, se prepara aquí. construir_radar lo prepara una
+    sola vez y lo comparte entre todas las fuentes.
     """
     resultado = {
         "noticias": [],
@@ -813,6 +1104,10 @@ def procesar_fuente(fuente, categoria, dias, maximo, limpiar, registro):
         "dormida": None,
         "motivo": None,
     }
+
+    descartes = [] if detalle else None
+    if detalle:
+        resultado["descartes"] = descartes
 
     feed, motivo = fuentes.descargar_feed(fuente["url"])
     if feed is None:
@@ -843,6 +1138,7 @@ def procesar_fuente(fuente, categoria, dias, maximo, limpiar, registro):
             fuentes.limpiar_texto(noticia["titulo"]),
             noticia["descripcion"],
             noticia["fuente"],
+            noticia["enlace"],
         )
     resultado["sin_fecha"] = sum(
         1 for noticia in noticias if noticia["fecha"] is None
@@ -876,26 +1172,40 @@ def procesar_fuente(fuente, categoria, dias, maximo, limpiar, registro):
 
     # Orden: contenido, excluidas, ya vistas, orden, duplicados y recorte.
     excluir = fuente.get("excluir")
+    temas_excluir = fuente.get("temas_excluir")
     total_antes = len(noticias)
     noticias = [
-        noticia for noticia in noticias if not esta_excluida(noticia, excluir)
+        noticia
+        for noticia in noticias
+        if not esta_excluida(noticia, excluir)
+        and not coincide_titulo_o_medio(noticia, temas_excluir)
     ]
     resultado["excluidas"] = total_antes - len(noticias)
 
     if registro is not None:
+        if indice is None:
+            indice = preparar_indice_historial(registro)
         total_antes = len(noticias)
-        noticias = [
-            noticia
-            for noticia in noticias
-            if not historial.esta_vista(noticia, registro)
-            and not historia_ya_entregada(noticia, registro)
-        ]
+        pendientes = []
+        for noticia in noticias:
+            if historial.esta_vista(noticia, registro, indice):
+                continue
+            entrada = _entrada_misma_historia(noticia, registro, indice)
+            if entrada is not None:
+                if descartes is not None:
+                    descartes.append(_descarte("historial", noticia, entrada))
+                continue
+            pendientes.append(noticia)
+        noticias = pendientes
         resultado["ya_vistas"] = total_antes - len(noticias)
 
-    noticias.sort(key=lambda noticia: noticia["fecha"], reverse=True)
+    # Los feeds directos se ordenan por fecha; la fuente de temas puede
+    # conservar el orden de relevancia de Google News.
+    if not fuente.get("conservar_orden"):
+        noticias.sort(key=lambda noticia: noticia["fecha"], reverse=True)
 
     total_antes = len(noticias)
-    noticias = quitar_duplicadas(noticias, set(), set())
+    noticias = quitar_duplicadas(noticias, set(), set(), descartes)
     resultado["duplicadas"] = total_antes - len(noticias)
 
     # "max" de la fuente anula --max-fuente solo para esa fuente.
@@ -905,7 +1215,13 @@ def procesar_fuente(fuente, categoria, dias, maximo, limpiar, registro):
 
 
 def construir_radar(
-    categorias, dias, max_fuente, max_categoria, registro, usar_temas=True
+    categorias,
+    dias,
+    max_fuente,
+    max_categoria,
+    registro,
+    usar_temas=True,
+    detalle=False,
 ):
     """Calcula el radar y devuelve los datos, sin imprimir ni guardar nada.
 
@@ -918,15 +1234,29 @@ def construir_radar(
     News. Esas noticias se añaden al final de la categoría, sin quitar huecos a
     los feeds directos: hasta "temas_max" extra (por defecto
     TEMAS_MAX_POR_DEFECTO), y solo si no repiten una noticia ya elegida.
+
+    Con `detalle=True`, cada categoría incluye además "descartes": las noticias
+    descartadas por duplicadas o por contar la misma historia, con la noticia
+    con la que coincidieron. Sin `detalle`, esa clave no existe.
     """
     total_fuentes = 0
     total_errores = 0
     peticiones = 0
-    enlaces_mostrados = set()
-    titulos_mostrados = set()
+    # Diccionarios clave -> noticia (se usan como conjuntos de claves); así el
+    # detalle sabe con qué noticia ya mostrada coincidió una duplicada.
+    enlaces_mostrados = {}
+    titulos_mostrados = {}
+    # Noticias ya elegidas en categorías anteriores de esta ejecución: se
+    # comparan para no repetir la misma historia entre categorías.
+    elegidas_anteriores = []
     resultado = []
     avisos = []
     dormidas = []
+    # Se prepara una sola vez por ejecución y se comparte entre las fuentes,
+    # en lugar de recorrer el historial entero por cada noticia candidata.
+    indice = None
+    if registro is not None:
+        indice = preparar_indice_historial(registro)
 
     for categoria_id, categoria in categorias.items():
         listas_fuente = []
@@ -935,6 +1265,9 @@ def construir_radar(
         ya_vistas = 0
         duplicadas = 0
         contenido = 0
+        descartes_categoria = []
+        # None desactiva la recogida de descartes (comportamiento normal).
+        descartes_entre_fuentes = descartes_categoria if detalle else None
 
         for fuente in categoria["fuentes"]:
             if peticiones:
@@ -950,6 +1283,8 @@ def construir_radar(
                 max_fuente,
                 limpiar_descripcion,
                 registro,
+                detalle=detalle,
+                indice=indice,
             )
             if datos["motivo"]:
                 total_errores += 1
@@ -968,6 +1303,7 @@ def construir_radar(
             duplicadas += datos["duplicadas"]
             contenido += datos["contenido"]
             listas_fuente.append(datos["noticias"])
+            descartes_categoria.extend(datos.get("descartes", []))
             if datos["dormida"]:
                 dormidas.append(
                     {"categoria": categoria_id, **datos["dormida"]}
@@ -981,6 +1317,8 @@ def construir_radar(
             limite_categoria,
             enlaces_mostrados,
             titulos_mostrados,
+            previas=elegidas_anteriores,
+            descartes=descartes_entre_fuentes,
         )
         duplicadas += entre_fuentes
 
@@ -998,6 +1336,8 @@ def construir_radar(
                 max_fuente,
                 limpiar_descripcion,
                 registro,
+                detalle=detalle,
+                indice=indice,
             )
             if _motivo_es_limite_de_peticiones(datos["motivo"]):
                 # Un único reintento tras una pausa; no cuenta como otra fuente.
@@ -1009,6 +1349,8 @@ def construir_radar(
                     max_fuente,
                     limpiar_descripcion,
                     registro,
+                    detalle=detalle,
+                    indice=indice,
                 )
             if datos["motivo"]:
                 total_errores += 1
@@ -1025,6 +1367,7 @@ def construir_radar(
                 ya_vistas += datos["ya_vistas"]
                 duplicadas += datos["duplicadas"]
                 contenido += datos["contenido"]
+                descartes_categoria.extend(datos.get("descartes", []))
 
                 # Las de los temas se reparten aparte y después de las
                 # directas, comparándolas con ellas para no repetir.
@@ -1033,7 +1376,9 @@ def construir_radar(
                     categoria.get("temas_max", TEMAS_MAX_POR_DEFECTO),
                     enlaces_mostrados,
                     titulos_mostrados,
-                    previas=elegidas,
+                    previas=elegidas_anteriores + elegidas,
+                    descartes=descartes_entre_fuentes,
+                    ordenar=not fuente_temas["conservar_orden"],
                 )
                 duplicadas += entre_temas
                 misma_historia_repetida += historia_temas
@@ -1042,24 +1387,30 @@ def construir_radar(
         # Solo las noticias elegidas cuentan como vistas para las siguientes
         # categorías; los conjuntos viven en memoria durante esta ejecución.
         for noticia in elegidas:
-            enlaces_mostrados.add(fuentes.clave_enlace(noticia["enlace"]))
-            titulos_mostrados.add(fuentes.clave_titulo(noticia["titulo"]))
+            clave_enlace = fuentes.clave_enlace(noticia["enlace"])
+            clave_titulo = fuentes.clave_titulo(noticia["titulo"])
+            if clave_enlace is not None:
+                enlaces_mostrados[clave_enlace] = noticia
+            if clave_titulo is not None:
+                titulos_mostrados[clave_titulo] = noticia
+        elegidas_anteriores.extend(elegidas)
 
-        resultado.append(
-            {
-                "id": categoria_id,
-                "titulo": categoria["titulo"],
-                "noticias": elegidas,
-                "omitidas": {
-                    "sin_fecha": sin_fecha,
-                    "excluidas": excluidas,
-                    "duplicadas": duplicadas,
-                    "ya_vistas": ya_vistas,
-                    "contenido": contenido,
-                    "misma_historia": misma_historia_repetida,
-                },
-            }
-        )
+        datos_categoria = {
+            "id": categoria_id,
+            "titulo": categoria["titulo"],
+            "noticias": elegidas,
+            "omitidas": {
+                "sin_fecha": sin_fecha,
+                "excluidas": excluidas,
+                "duplicadas": duplicadas,
+                "ya_vistas": ya_vistas,
+                "contenido": contenido,
+                "misma_historia": misma_historia_repetida,
+            },
+        }
+        if detalle:
+            datos_categoria["descartes"] = descartes_categoria
+        resultado.append(datos_categoria)
 
     return {
         "categorias": resultado,
@@ -1107,6 +1458,56 @@ def mostrar_dormidas(radar):
         fuente = dormida.get("fuente") or "sin nombre"
         dias = dormida.get("dias")
         print(f"- {categoria} / {fuente}: última entrada hace {dias} días.")
+
+
+ETIQUETAS_DESCARTE = {
+    "misma_historia": "misma historia",
+    "historial": "misma historia (historial)",
+    "duplicada": "duplicada",
+}
+
+
+def _lineas_descartes(descartes, categoria_id=None):
+    """Da formato a los descartes de una categoría, uno por pareja de líneas.
+
+    Si la noticia con la que coincidió es de otra categoría, se indica cuál.
+    """
+    lineas = []
+    for descarte in descartes:
+        etiqueta = ETIQUETAS_DESCARTE.get(descarte["motivo"], descarte["motivo"])
+        lineas.append(
+            f"  [{etiqueta}] «{descarte['titulo']}» ({descarte['fuente']})"
+        )
+        if descarte.get("coincide_titulo"):
+            otra_categoria = descarte.get("coincide_categoria")
+            nota = (
+                f" [categoría: {otra_categoria}]"
+                if otra_categoria and otra_categoria != categoria_id
+                else ""
+            )
+            lineas.append(
+                f"      ≈ «{descarte['coincide_titulo']}» "
+                f"({descarte.get('coincide_fuente') or 'sin fuente'}){nota}"
+            )
+        else:
+            lineas.append("      ≈ (noticia ya mostrada en otra categoría)")
+    return lineas
+
+
+def mostrar_descartes(radar):
+    """Imprime el detalle de descartes de todas las categorías (--detalle).
+
+    Se usa en los modos de Telegram, que no pasan por mostrar_radar. No imprime
+    nada si el radar no incluye "descartes". No afecta a los mensajes.
+    """
+    for categoria in radar["categorias"]:
+        descartes = categoria.get("descartes")
+        if not descartes:
+            continue
+        print(f"Descartadas en detalle - {categoria['titulo']}:")
+        for linea in _lineas_descartes(descartes, categoria["id"]):
+            print(linea)
+        print()
 
 
 def mostrar_radar(radar, max_descripcion):
@@ -1167,6 +1568,12 @@ def mostrar_radar(radar, max_descripcion):
             )
         if partes:
             print("Omitidas: " + ", ".join(partes))
+        if categoria.get("descartes"):
+            print("Descartadas en detalle:")
+            for linea in _lineas_descartes(
+                categoria["descartes"], categoria["id"]
+            ):
+                print(linea)
         print()
 
     print(
@@ -1302,6 +1709,15 @@ def main():
         ),
     )
     parser.add_argument(
+        "--detalle",
+        dest="detalle",
+        action="store_true",
+        help=(
+            "lista las noticias descartadas por duplicadas y por misma "
+            "historia, con la noticia con la que coincidieron (solo modo radar)"
+        ),
+    )
+    parser.add_argument(
         "--no-guardar",
         dest="no_guardar",
         action="store_true",
@@ -1404,10 +1820,12 @@ def main():
             argumentos.max_categoria,
             registro,
             usar_temas=not argumentos.sin_temas,
+            detalle=argumentos.detalle,
         )
         if argumentos.telegram or argumentos.telegram_simular:
             mostrar_avisos(radar)
             mostrar_dormidas(radar)
+            mostrar_descartes(radar)
         if _todas_las_fuentes_fallaron(radar):
             print(
                 "Todas las fuentes fallaron; no se enviará ni se guardará nada."

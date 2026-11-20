@@ -62,10 +62,41 @@ def cargar(ruta):
     return datos
 
 
-def esta_vista(noticia, registro):
-    """Indica si la noticia coincide por enlace o título con el historial."""
+def crear_indice(registro):
+    """Prepara, una sola vez, los conjuntos de claves de un historial.
+
+    Devuelve {"enlaces": {...}, "titulos": {...}} con las claves de enlace y de
+    título que son texto. Las entradas que no son diccionarios y las claves
+    ausentes, None o de otro tipo se ignoran, igual que al recorrer el
+    historial. No modifica el registro ni su formato en disco.
+    """
+    enlaces = set()
+    titulos = set()
+    for entrada in registro["noticias"]:
+        if not isinstance(entrada, dict):
+            continue
+        clave_enlace = entrada.get("clave_enlace")
+        clave_titulo = entrada.get("clave_titulo")
+        if isinstance(clave_enlace, str):
+            enlaces.add(clave_enlace)
+        if isinstance(clave_titulo, str):
+            titulos.add(clave_titulo)
+    return {"enlaces": enlaces, "titulos": titulos}
+
+
+def esta_vista(noticia, registro, indice=None):
+    """Indica si la noticia coincide por enlace o título con el historial.
+
+    Con un `indice` (ver crear_indice) se consulta sin recorrer el historial;
+    sin él se recorre `registro`, con el mismo resultado.
+    """
     enlace = fuentes.clave_enlace(noticia["enlace"])
     titulo = fuentes.clave_titulo(noticia["titulo"])
+
+    if indice is not None:
+        return (
+            enlace is not None and enlace in indice["enlaces"]
+        ) or (titulo is not None and titulo in indice["titulos"])
 
     for entrada in registro["noticias"]:
         if not isinstance(entrada, dict):

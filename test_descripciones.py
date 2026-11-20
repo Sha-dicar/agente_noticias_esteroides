@@ -538,5 +538,229 @@ class TestIntegracionNoticias(unittest.TestCase):
         self.assertIsNone(noticia["imagen"])
 
 
+YOUTUBE = "https://www.youtube.com/watch?v=ef3QC7jhDJU"
+PUBLICIDAD = (
+    "🔥 ¡El Black Friday ya llegó a DonDominio! Dominios y hosting con "
+    "descuento: https://dondominio.com/blackfriday"
+)
+ENLACE_Y_CUPON = (
+    "🔗 DonDominio: https://dondominio.com/\n🎁 Usa el cupón: MIDUCLUB26"
+)
+UTIL = "El 12 de noviembre, Microsoft 365 se cayó en más de 70 países."
+QUITAR = noticias.quitar_publicidad_inicial_youtube
+
+
+class TestPublicidadInicialYouTube(unittest.TestCase):
+    def test_ejemplo_real_de_midudev(self):
+        descripcion = "\n\n".join([PUBLICIDAD, ENLACE_Y_CUPON, UTIL])
+
+        self.assertEqual(QUITAR(descripcion), UTIL)
+
+    def test_la_url_hace_que_el_parrafo_se_quite(self):
+        self.assertEqual(QUITAR("Visita https://example.com hoy\n\n" + UTIL), UTIL)
+        self.assertEqual(QUITAR("Web: http://example.com\n\n" + UTIL), UTIL)
+        self.assertEqual(QUITAR("Web: www.example.com\n\n" + UTIL), UTIL)
+
+    def test_la_palabra_cupon_con_y_sin_tilde_plural_y_mayusculas(self):
+        for texto in (
+            "Usa el cupón MIDU",
+            "Usa el cupon MIDU",
+            "Tienes cupones de descuento",
+            "CUPÓN: AHORRA",
+            "Cupon exclusivo",
+        ):
+            with self.subTest(texto=texto):
+                self.assertEqual(QUITAR(texto + "\n\n" + UTIL), UTIL)
+
+    def test_se_quita_hasta_el_primer_parrafo_sin_ellas(self):
+        descripcion = "\n\n".join(
+            [
+                "Primero https://a.example.com",
+                "Segundo con cupón",
+                UTIL,
+                "Después más texto.",
+            ]
+        )
+
+        self.assertEqual(QUITAR(descripcion), UTIL + "\n\nDespués más texto.")
+
+    def test_los_parrafos_posteriores_no_se_tocan(self):
+        descripcion = "\n\n".join(
+            [
+                PUBLICIDAD + " https://dondominio.com",
+                UTIL,
+                "Mis redes: https://twitter.com/midudev",
+                "Cupón del curso: ABC",
+            ]
+        )
+
+        self.assertEqual(
+            QUITAR(descripcion),
+            UTIL
+            + "\n\nMis redes: https://twitter.com/midudev"
+            + "\n\nCupón del curso: ABC",
+        )
+
+    def test_sin_publicidad_la_descripcion_no_cambia(self):
+        descripcion = UTIL + "\n\nSegundo párrafo con más detalles."
+
+        self.assertEqual(QUITAR(descripcion), descripcion)
+
+    def test_conserva_los_saltos_de_linea_dentro_de_un_parrafo(self):
+        descripcion = (
+            "Anuncio https://x.com\n\nLínea uno\nLínea dos\n\nTercer párrafo"
+        )
+
+        self.assertEqual(
+            QUITAR(descripcion), "Línea uno\nLínea dos\n\nTercer párrafo"
+        )
+
+    def test_si_todos_los_parrafos_coinciden_queda_vacia(self):
+        self.assertEqual(
+            QUITAR("Web https://a.com\n\nUsa el cupón X\n\nwww.b.com"), ""
+        )
+
+    def test_descripcion_vacia_o_solo_espacios(self):
+        self.assertEqual(QUITAR(""), "")
+        self.assertEqual(QUITAR("   \n\n  "), "")
+
+    def test_una_direccion_sin_esquema_ni_www_no_cuenta_como_url(self):
+        descripcion = "Fuente: es.wikipedia.org/wiki/Falla\n\n" + UTIL
+
+        self.assertEqual(QUITAR(descripcion), descripcion)
+
+    def test_un_parrafo_promocional_sin_url_ni_cupon_detiene_el_recorte(self):
+        # Limitación conocida: solo cuentan las URL y la palabra "cupón".
+        promocional = "🔥 ¡El Black Friday ya llegó a DonDominio!"
+        descripcion = "\n\n".join([promocional, ENLACE_Y_CUPON, UTIL])
+
+        self.assertEqual(QUITAR(descripcion), descripcion)
+
+    def test_cupon_dentro_de_otra_palabra_no_cuenta(self):
+        descripcion = "Un cuponazo de la lotería\n\n" + UTIL
+
+        self.assertEqual(QUITAR(descripcion), descripcion)
+
+
+class TestLimpiezaSoloEnYouTube(unittest.TestCase):
+    DESCRIPCION = "\n\n".join([PUBLICIDAD, ENLACE_Y_CUPON, UTIL])
+
+    def limpiar(self, enlace):
+        return noticias.limpiar_descripcion_noticia(
+            "Titulo", self.DESCRIPCION, "midudev (YouTube)", enlace
+        )
+
+    def test_enlaces_de_youtube(self):
+        for enlace in (
+            "https://www.youtube.com/watch?v=abc",
+            "https://youtube.com/watch?v=abc",
+            "https://m.youtube.com/watch?v=abc",
+            "https://music.youtube.com/watch?v=abc",
+            "https://www.youtube.com/shorts/abc",
+            "HTTPS://WWW.YOUTUBE.COM/watch?v=abc",
+        ):
+            with self.subTest(enlace=enlace):
+                self.assertEqual(self.limpiar(enlace), UTIL)
+
+    def test_otros_enlaces_no_se_tocan(self):
+        for enlace in (
+            "https://example.com/noticia",
+            "https://notyoutube.com/watch",
+            "https://youtube.com.example.org/x",
+            "https://youtu.be/abc",
+            "",
+            None,
+            "(sin enlace)",
+        ):
+            with self.subTest(enlace=enlace):
+                self.assertEqual(self.limpiar(enlace), self.DESCRIPCION)
+
+    def test_sin_el_parametro_enlace_no_cambia_el_comportamiento_anterior(self):
+        self.assertEqual(
+            noticias.limpiar_descripcion_noticia(
+                "Titulo", self.DESCRIPCION, "Fuente"
+            ),
+            self.DESCRIPCION,
+        )
+
+    def test_si_no_queda_nada_la_descripcion_es_vacia(self):
+        self.assertEqual(
+            noticias.limpiar_descripcion_noticia(
+                "Titulo", "Web https://a.com\n\ncupón X", "Fuente", YOUTUBE
+            ),
+            "",
+        )
+
+    def test_el_titulo_repetido_se_quita_despues_de_la_publicidad(self):
+        descripcion = "Anuncio https://a.com\n\nTitulo\n\nTexto útil."
+
+        self.assertEqual(
+            noticias.limpiar_descripcion_noticia(
+                "Titulo", descripcion, "Fuente", YOUTUBE
+            ),
+            "Texto útil.",
+        )
+
+    def test_las_coletillas_se_siguen_quitando(self):
+        self.assertEqual(
+            noticias.limpiar_descripcion_noticia(
+                "Titulo", "Anuncio https://a.com\n\nTexto útil.\n\nLeer más",
+                "Fuente", YOUTUBE,
+            ),
+            "Texto útil.",
+        )
+
+
+class TestPublicidadYouTubeEnElRadar(unittest.TestCase):
+    FUENTE = {
+        "nombre": "midudev (YouTube)",
+        "url": "https://www.youtube.com/feeds/videos.xml?channel_id=x",
+        "idioma": "es",
+        "tipo": "aprender",
+    }
+
+    def procesar(self, enlace, summary):
+        import time
+        from types import SimpleNamespace
+        from unittest import mock
+
+        entrada = {
+            "title": "Titular del vídeo",
+            "link": enlace,
+            "summary": summary,
+            "published_parsed": time.gmtime(),
+        }
+        feed = SimpleNamespace(entries=[entrada], bozo=0)
+        with mock.patch(
+            "noticias.fuentes.descargar_feed", return_value=(feed, None)
+        ):
+            return noticias.procesar_fuente(
+                self.FUENTE, "ia", 7, 3, noticias.limpiar_descripcion, None
+            )
+
+    def test_el_radar_quita_la_publicidad_de_un_video_de_youtube(self):
+        summary = "\n\n".join([PUBLICIDAD, ENLACE_Y_CUPON, UTIL])
+
+        resultado = self.procesar(YOUTUBE, summary)
+
+        self.assertEqual(resultado["noticias"][0]["descripcion"], UTIL)
+
+    def test_el_radar_no_toca_otros_enlaces(self):
+        summary = "\n\n".join([PUBLICIDAD, ENLACE_Y_CUPON, UTIL])
+
+        resultado = self.procesar("https://example.com/video", summary)
+
+        descripcion = resultado["noticias"][0]["descripcion"]
+        self.assertIn("DonDominio", descripcion)
+        self.assertIn("cupón", descripcion)
+
+    def test_el_radar_deja_la_descripcion_vacia_si_todo_es_publicidad(self):
+        resultado = self.procesar(
+            YOUTUBE, "Web https://a.com\n\nUsa el cupón X"
+        )
+
+        self.assertEqual(resultado["noticias"][0]["descripcion"], "")
+
+
 if __name__ == "__main__":
     unittest.main()

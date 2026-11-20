@@ -444,7 +444,7 @@ class TestFuentesQueFallan(unittest.TestCase):
             "ia": categoria("IA", fuente("C")),
         }
         respuestas = {
-            "a": feed(entrada("Vieja", "https://example.com/v", 60 * DIA)),
+            "a": feed(entrada("Vieja", "https://example.com/v", 90 * DIA)),
             "c": feed(entrada("Viva", "https://example.com/c", HORA)),
         }
 
@@ -452,7 +452,7 @@ class TestFuentesQueFallan(unittest.TestCase):
 
         self.assertEqual(
             radar["dormidas"],
-            [{"categoria": "datos", "fuente": "A", "dias": 60}],
+            [{"categoria": "datos", "fuente": "A", "dias": 90}],
         )
         self.assertEqual(radar["avisos"], [])
         self.assertEqual(radar["resumen"]["con_error"], 0)

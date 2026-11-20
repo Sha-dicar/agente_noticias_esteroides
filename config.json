@@ -35,8 +35,7 @@
         {"nombre": "OpenCode releases", "url": "https://github.com/anomalyco/opencode/releases.atom", "idioma": "en", "tipo": "novedades", "max": 1},
         {"nombre": "MoureDev by Brais Moure (YouTube)", "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCxPD7bsocoAMq8Dj18kmGyQ", "idioma": "es", "tipo": "aprender", "excluir": ["/shorts/"]},
         {"nombre": "midudev (YouTube)", "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UC8LeXCWOalN8SxlrPcG-PaQ", "idioma": "es", "tipo": "aprender", "excluir": ["/shorts/"]},
-        {"nombre": "Dot CSV Lab (YouTube)", "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCOTko-zmnQTcOxSRdg5_uOQ", "idioma": "es", "tipo": "aprender", "excluir": ["/shorts/"]},
-        {"nombre": "Dot CSV (YouTube)", "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCy5znSnfMsDwaLlROnZ7Qbg", "idioma": "es", "tipo": "aprender", "excluir": ["/shorts/"]}
+        {"nombre": "Dot CSV Lab (YouTube)", "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCOTko-zmnQTcOxSRdg5_uOQ", "idioma": "es", "tipo": "aprender", "excluir": ["/shorts/"]}
       ]
     },
     "actualidad_finanzas": {
@@ -46,8 +45,8 @@
         {"nombre": "Noahpinion", "url": "https://www.noahpinion.blog/feed", "idioma": "en", "tipo": "analisis"},
         {"nombre": "Xataka", "url": "https://www.xataka.com/feedburner.xml", "idioma": "es", "tipo": "actualidad", "excluir": ["/magnet/"]},
         {"nombre": "BBC Mundo", "url": "https://feeds.bbci.co.uk/mundo/rss.xml", "idioma": "es", "tipo": "actualidad"},
-        {"nombre": "BBC Business", "url": "https://feeds.bbci.co.uk/news/business/rss.xml", "idioma": "en", "tipo": "actualidad"},
-        {"nombre": "The Verge", "url": "https://www.theverge.com/rss/index.xml", "idioma": "en", "tipo": "actualidad"},
+        {"nombre": "BBC Business", "url": "https://feeds.bbci.co.uk/news/business/rss.xml", "idioma": "en", "tipo": "actualidad", "excluir": ["/videos/"]},
+        {"nombre": "The Verge", "url": "https://www.theverge.com/rss/index.xml", "idioma": "en", "tipo": "actualidad", "excluir": ["/entertainment/"]},
         {"nombre": "Ars Technica", "url": "https://feeds.arstechnica.com/arstechnica/index", "idioma": "en", "tipo": "actualidad"},
         {"nombre": "El Confidencial", "url": "https://rss.elconfidencial.com/", "idioma": "es", "tipo": "actualidad"},
         {"nombre": "El Confidencial Mercados", "url": "https://rss.elconfidencial.com/mercados", "idioma": "es", "tipo": "actualidad"},
@@ -59,10 +58,10 @@
       "titulo": "Fútbol",
       "temas": ["Real Madrid", "LaLiga", "Premier League"],
       "fuentes": [
-        {"nombre": "AS futbol", "url": "https://feeds.as.com/mrss-s/pages/as/site/as.com/section/futbol/portada/", "idioma": "es", "tipo": "actualidad"},
+        {"nombre": "AS futbol", "url": "https://feeds.as.com/mrss-s/pages/as/site/as.com/section/futbol/portada/", "idioma": "es", "tipo": "actualidad", "excluir": ["/segunda/"]},
         {"nombre": "Marca Real Madrid", "url": "https://e00-marca.uecdn.es/rss/futbol/real-madrid.xml", "idioma": "es", "tipo": "actualidad"},
-        {"nombre": "BBC Sport futbol", "url": "https://feeds.bbci.co.uk/sport/football/rss.xml", "idioma": "en", "tipo": "actualidad", "excluir": ["/iplayer/"], "max": 1},
-        {"nombre": "BBC Sport Premier League", "url": "https://feeds.bbci.co.uk/sport/football/premier-league/rss.xml", "idioma": "en", "tipo": "actualidad", "excluir": ["/iplayer/"]},
+        {"nombre": "BBC Sport futbol", "url": "https://feeds.bbci.co.uk/sport/football/rss.xml", "idioma": "en", "tipo": "actualidad", "excluir": ["/iplayer/", "/videos/"], "max": 1},
+        {"nombre": "BBC Sport Premier League", "url": "https://feeds.bbci.co.uk/sport/football/premier-league/rss.xml", "idioma": "en", "tipo": "actualidad", "excluir": ["/iplayer/", "/videos/"]},
         {"nombre": "Sky Sports futbol", "url": "https://www.skysports.com/rss/11095", "idioma": "en", "tipo": "actualidad", "excluir": ["/live/", "/live-blog/", "/watch/video/"]}
       ]
     },
@@ -70,9 +69,10 @@
       "titulo": "Baloncesto",
       "temas": ["Real Madrid baloncesto", "Euroliga", "Liga Endesa", "NBA"],
       "max": 2,
+      "temas_max": 1,
       "fuentes": [
         {"nombre": "NBAmaniacs", "url": "https://www.nbamaniacs.com/feed/", "idioma": "es", "tipo": "actualidad", "excluir": ["/previas/"]},
-        {"nombre": "Gigantes del Basket", "url": "https://www.gigantes.com/feed/", "idioma": "es", "tipo": "actualidad", "max": 2}
+        {"nombre": "Gigantes del Basket", "url": "https://www.gigantes.com/feed/", "idioma": "es", "tipo": "actualidad", "max": 2, "excluir": ["/wnba/"]}
       ]
     }
   }

@@ -1,4 +1,4 @@
-"""Pruebas del aviso de fuentes "dormidas" (sin publicar hace más de 30 días)."""
+"""Pruebas del aviso de fuentes "dormidas" (sin publicar hace más de 60 días)."""
 
 import io
 import time
@@ -52,20 +52,30 @@ def procesar(feed):
 
 
 class TestDeteccion(unittest.TestCase):
-    def test_entrada_mas_reciente_de_40_dias_es_dormida(self):
+    def test_entrada_mas_reciente_de_70_dias_es_dormida(self):
         resultado = procesar(
-            feed_con(crear_entrada(1, 40), crear_entrada(2, 100))
+            feed_con(crear_entrada(1, 70), crear_entrada(2, 130))
         )
 
         self.assertEqual(
             resultado["dormida"],
-            {"fuente": "Feed de prueba", "dias": 40},
+            {"fuente": "Feed de prueba", "dias": 70},
         )
 
     def test_entrada_de_10_dias_no_es_dormida(self):
         resultado = procesar(feed_con(crear_entrada(1, 10)))
 
         self.assertIsNone(resultado["dormida"])
+
+    def test_el_limite_es_de_60_dias(self):
+        # Valor fijo a propósito: un cambio accidental de la constante debe
+        # notarse. Un blog que publica cada mes o mes y medio no es dormido.
+        self.assertEqual(noticias.DIAS_FUENTE_DORMIDA, 60)
+        for dias, dormida in ((35, False), (45, False), (59, False), (60, False), (61, True)):
+            with self.subTest(dias=dias):
+                resultado = procesar(feed_con(crear_entrada(1, dias)))
+
+                self.assertEqual(resultado["dormida"] is not None, dormida)
 
     def test_justo_en_el_limite_no_es_dormida(self):
         resultado = procesar(
@@ -102,7 +112,7 @@ class TestDeteccion(unittest.TestCase):
         self.assertIsNone(resultado["dormida"])
 
     def test_el_resultado_es_un_diccionario_con_nombres_claros(self):
-        resultado = procesar(feed_con(crear_entrada(1, 40)))
+        resultado = procesar(feed_con(crear_entrada(1, 70)))
 
         self.assertEqual(
             set(resultado),
@@ -190,7 +200,7 @@ class TestMostrarDormidas(unittest.TestCase):
             }
         )
 
-        self.assertIn("más de 30 días", texto)
+        self.assertIn("más de 60 días", texto)
         self.assertIn("futbol / Congelada", texto)
         self.assertIn("hace 580 días", texto)
 

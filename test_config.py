@@ -33,7 +33,7 @@ class TestConfig(unittest.TestCase):
     def test_total_y_urls_unicas(self):
         urls = [fuente["url"] for _, fuente in self.fuentes]
 
-        self.assertEqual(len(urls), 44)
+        self.assertEqual(len(urls), 43)
         self.assertEqual(len(urls), len(set(urls)))
 
     def test_cinco_dias_economia(self):
@@ -63,6 +63,7 @@ class TestConfig(unittest.TestCase):
             "idioma": "es",
             "tipo": "actualidad",
             "max": 2,
+            "excluir": ["/wnba/"],
         }
 
         self.assertEqual(fuentes[1], esperada)
@@ -100,13 +101,21 @@ class TestConfig(unittest.TestCase):
                 "/watch/video/",
             ],
             "https://feeds.bbci.co.uk/sport/football/rss.xml": [
-                "/iplayer/"
+                "/iplayer/",
+                "/videos/",
             ],
             "https://www.xataka.com/feedburner.xml": ["/magnet/"],
             (
                 "https://feeds.bbci.co.uk/sport/football/"
                 "premier-league/rss.xml"
-            ): ["/iplayer/"],
+            ): ["/iplayer/", "/videos/"],
+            "https://feeds.bbci.co.uk/news/business/rss.xml": ["/videos/"],
+            "https://www.theverge.com/rss/index.xml": ["/entertainment/"],
+            (
+                "https://feeds.as.com/mrss-s/pages/as/site/as.com/"
+                "section/futbol/portada/"
+            ): ["/segunda/"],
+            "https://www.gigantes.com/feed/": ["/wnba/"],
         }
 
         for url, excluir in esperadas.items():
@@ -119,9 +128,31 @@ class TestConfig(unittest.TestCase):
             if "youtube.com/feeds/videos.xml" in fuente["url"]
         ]
 
-        self.assertEqual(len(youtube), 5)
+        self.assertEqual(len(youtube), 4)
         for fuente in youtube:
             self.assertEqual(fuente["excluir"], ["/shorts/"])
+
+    def test_dot_csv_youtube_eliminada_y_dot_csv_lab_se_conserva(self):
+        self.assertNotIn(
+            "https://www.youtube.com/feeds/videos.xml?"
+            "channel_id=UCy5znSnfMsDwaLlROnZ7Qbg",
+            self.por_url,
+        )
+        self.assertIn(
+            "https://www.youtube.com/feeds/videos.xml?"
+            "channel_id=UCOTko-zmnQTcOxSRdg5_uOQ",
+            self.por_url,
+        )
+
+    def test_baloncesto_limita_los_extras_de_temas_a_uno(self):
+        self.assertEqual(self.categorias["baloncesto"]["temas_max"], 1)
+        # Solo baloncesto define "temas_max"; el resto usa el valor por defecto.
+        otras = [
+            categoria_id
+            for categoria_id, categoria in self.categorias.items()
+            if "temas_max" in categoria
+        ]
+        self.assertEqual(otras, ["baloncesto"])
 
     def test_opencode_tiene_max_uno(self):
         fuente = self.por_url[
@@ -159,8 +190,6 @@ class TestConfig(unittest.TestCase):
             "channel_id=UC8LeXCWOalN8SxlrPcG-PaQ",
             "https://www.youtube.com/feeds/videos.xml?"
             "channel_id=UCOTko-zmnQTcOxSRdg5_uOQ",
-            "https://www.youtube.com/feeds/videos.xml?"
-            "channel_id=UCy5znSnfMsDwaLlROnZ7Qbg",
             "https://feeds.elpais.com/mrss-s/list/ep/site/"
             "cincodias.elpais.com/section/economia",
             "https://feeds.bbci.co.uk/sport/football/rss.xml",
@@ -173,6 +202,12 @@ class TestConfig(unittest.TestCase):
             "https://www.xataka.com/feedburner.xml",
             "https://www.nbamaniacs.com/feed/",
             "https://simonwillison.net/atom/everything/",
+            "https://feeds.bbci.co.uk/news/business/rss.xml",
+            "https://www.theverge.com/rss/index.xml",
+            (
+                "https://feeds.as.com/mrss-s/pages/as/site/as.com/"
+                "section/futbol/portada/"
+            ),
         }
 
         self.assertEqual(con_campos, esperadas)
