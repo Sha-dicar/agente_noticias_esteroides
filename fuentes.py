@@ -64,34 +64,38 @@ ETIQUETAS_BLOQUE = {
 ETIQUETAS_IGNORADAS = {"script", "style"}
 
 
-def descargar_feed(url):
-    """Descarga y analiza un feed.
+def descargar_datos(url):
+    """Descarga una URL de feed y devuelve sus bytes ya descomprimidos.
 
-    Devuelve (feed, None) si hay entradas utilizables o (None, motivo) si
-    falla la red, la descarga o el análisis. bozo=1 con entradas es válido.
+    Devuelve (datos, codigo_http, motivo): `motivo` es None si todo fue bien,
+    y entonces `datos` son los bytes. La usan el radar (descargar_feed) y
+    comprobar_feeds.py, para que ambos descarguen igual: mismo timeout,
+    User-Agent, límite de tamaño y descompresión gzip.
     """
+    codigo = None
     try:
         peticion = urllib.request.Request(url, headers=CABECERAS)
         # Pasamos bytes a feedparser para usar nuestro timeout y cabecera.
         with urllib.request.urlopen(peticion, timeout=15) as respuesta:
+            codigo = getattr(respuesta, "status", None)
             # Se lee un byte de más para saber si se supera el límite sin
             # traer a memoria el resto de la respuesta.
             datos = respuesta.read(LIMITE_BYTES_FEED + 1)
     except urllib.error.HTTPError as error:
-        return None, f"HTTP {error.code}: {error.reason}"
+        return None, error.code, f"HTTP {error.code}: {error.reason}"
     except urllib.error.URLError as error:
         if isinstance(error.reason, TimeoutError):
-            return None, "Timeout de 15 segundos."
-        return None, f"Error de conexión: {error.reason}"
+            return None, codigo, "Timeout de 15 segundos."
+        return None, codigo, f"Error de conexión: {error.reason}"
     except TimeoutError:
-        return None, "Timeout de 15 segundos."
+        return None, codigo, "Timeout de 15 segundos."
     except OSError as error:
-        return None, f"Error de red: {error}"
+        return None, codigo, f"Error de red: {error}"
     except Exception as error:
-        return None, f"Error inesperado al descargar: {error}"
+        return None, codigo, f"Error inesperado al descargar: {error}"
 
     if len(datos) > LIMITE_BYTES_FEED:
-        return None, f"La respuesta supera el límite de {_LIMITE_TEXTO}."
+        return None, codigo, f"La respuesta supera el límite de {_LIMITE_TEXTO}."
 
     # Algunos servidores envían gzip sin que lo hayamos pedido.
     if datos[:2] == b"\x1f\x8b":
@@ -103,7 +107,7 @@ def descargar_feed(url):
                 datos, LIMITE_BYTES_FEED + 1
             )
             if len(descomprimidos) > LIMITE_BYTES_FEED:
-                return None, (
+                return None, codigo, (
                     "La respuesta descomprimida supera el límite de "
                     f"{_LIMITE_TEXTO}."
                 )
@@ -111,7 +115,22 @@ def descargar_feed(url):
                 raise EOFError("el archivo gzip está incompleto")
             datos = descomprimidos
         except Exception as error:
-            return None, f"No se pudo descomprimir la respuesta gzip: {error}"
+            return None, codigo, (
+                f"No se pudo descomprimir la respuesta gzip: {error}"
+            )
+
+    return datos, codigo, None
+
+
+def descargar_feed(url):
+    """Descarga y analiza un feed.
+
+    Devuelve (feed, None) si hay entradas utilizables o (None, motivo) si
+    falla la red, la descarga o el análisis. bozo=1 con entradas es válido.
+    """
+    datos, _, motivo = descargar_datos(url)
+    if motivo:
+        return None, motivo
 
     try:
         feed = feedparser.parse(datos)

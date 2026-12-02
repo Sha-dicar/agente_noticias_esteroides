@@ -2,18 +2,31 @@
 
 import argparse
 import json
-import re
 import sys
-import textwrap
 import time
 import urllib.parse
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import formato_telegram
 import fuentes
 import historial
+import resultados as resultados_futbol
 import telegram_envio
 import telegram_texto
+from descripciones import limpiar_descripcion_noticia
+from filtros import (
+    coincide_titulo_o_medio,
+    esta_excluida,
+    motivo_descarte_contenido,
+)
+from presentacion import (
+    hace_cuanto,
+    mostrar_avisos,
+    mostrar_descartes,
+    mostrar_descripcion,
+    mostrar_radar,
+    recortar,
+)
 
 
 def construir_url(tema):
@@ -379,156 +392,6 @@ def validar_config(datos, ruta):
                 return None
 
     return categorias
-
-
-def recortar(texto, limite):
-    """Recorta en el último espacio antes del límite y añade '…'."""
-    texto = " ".join(texto.split())
-    if len(texto) <= limite:
-        return texto
-
-    corte = texto.rfind(" ", 0, limite)
-    if corte <= 0:
-        corte = limite - 1
-    return texto[:corte].rstrip() + "…"
-
-
-def elegir_plural(cantidad, singular, plural):
-    """Devuelve la forma singular o plural según la cantidad."""
-    return singular if cantidad == 1 else plural
-
-
-COLETILLAS = re.compile(
-    r"(?i)\s*(leer más|leer la noticia|leer|seguir leyendo|ver más|"
-    r"read more|continue reading)\s*[.!…»›→]*\s*$"
-)
-
-
-# Estos patrones son deliberadamente específicos y se anclan al inicio o al
-# final del texto. No se usan palabras genéricas que podrían aparecer en
-# noticias legítimas.
-
-# Noahpinion: la descripción empieza con "Photo by Nombre on Unsplash".
-RE_CREDITO_FOTO = re.compile(
-    r"^\s*Photo by [^\n]{1,80}? on Unsplash\b[\s.,;:|\-–—]*"
-)
-
-# Simon Willison: la última línea es "Tags: palabra, palabra…". Cada etiqueta
-# tiene como mucho tres palabras, para no confundirla con una frase normal.
-_ETIQUETA = r"[\w+#/-]+(?: [\w+#/-]+){0,2}"
-RE_TAGS_FINAL = re.compile(
-    r"(?:^|\n)[ \t]*Tags:[ \t]*" + _ETIQUETA + r"(?:,[ \t]*" + _ETIQUETA
-    + r")*[ \t]*(?:…|\.\.\.)?[ \t]*$"
-)
-
-# Gigantes del Basket: líneas de enlace interno que empiezan por "Más: ".
-RE_LINEA_MAS = re.compile(r"(?m)^[ \t]*Más: .*(?:\n|$)")
-
-
-def quitar_boilerplate(texto):
-    """Quita créditos, etiquetas, enlaces internos y coletillas habituales."""
-    texto = RE_CREDITO_FOTO.sub("", texto)
-    texto = RE_LINEA_MAS.sub("", texto)
-    texto = RE_TAGS_FINAL.sub("", texto)
-    # Al quitar líneas sueltas pueden quedar varias líneas en blanco seguidas.
-    texto = re.sub(r"\n{3,}", "\n\n", texto).strip()
-    return COLETILLAS.sub("", texto).rstrip()
-
-
-# YouTube: las descripciones suelen empezar con párrafos de publicidad que
-# llevan enlaces o hablan de un cupón. Una URL es http://, https:// o www.
-RE_URL_EN_TEXTO = re.compile(r"(?i)\b(?:https?://|www\.)\S+")
-RE_CUPON = re.compile(r"(?i)\bcup[oó]n(?:es)?\b")
-
-
-def _es_enlace_de_youtube(enlace):
-    """Indica si el enlace es de youtube.com o de uno de sus subdominios."""
-    try:
-        host = urllib.parse.urlsplit(enlace or "").hostname or ""
-    except ValueError:
-        return False
-    host = host.lower()
-    return host == "youtube.com" or host.endswith(".youtube.com")
-
-
-def quitar_publicidad_inicial_youtube(descripcion):
-    """Quita los párrafos iniciales con una URL o la palabra "cupón".
-
-    Se quita desde el principio hasta el primer párrafo que no los tenga; los
-    párrafos posteriores no se tocan, aunque lleven URLs. Si todos coinciden,
-    devuelve una descripción vacía.
-    """
-    parrafos = descripcion.strip().split("\n\n")
-    primero_util = 0
-    while primero_util < len(parrafos) and (
-        RE_URL_EN_TEXTO.search(parrafos[primero_util])
-        or RE_CUPON.search(parrafos[primero_util])
-    ):
-        primero_util += 1
-    return "\n\n".join(parrafos[primero_util:]).strip()
-
-
-def quitar_titulo_repetido(titulo, descripcion, fuente):
-    """Quita el título inicial de la descripción y deja el resto útil."""
-    titulo_cmp = " ".join(titulo.split())
-
-    if fuente:
-        fuente_cmp = fuente.strip()
-        for separador in (" - ", " | "):
-            sufijo = separador + fuente_cmp
-            if titulo_cmp.lower().endswith(sufijo.lower()):
-                titulo_cmp = titulo_cmp[: -len(sufijo)].rstrip()
-                break
-
-    # Simon Willison: "Release: " seguido del título. Solo se quita el prefijo
-    # cuando lo que sigue es exactamente el título de la noticia.
-    prefijo_release = "Release: "
-    descripcion = descripcion.lstrip()
-    if (
-        titulo_cmp
-        and descripcion.startswith(prefijo_release)
-        and descripcion[len(prefijo_release):]
-        .lower()
-        .startswith(titulo_cmp.lower())
-    ):
-        descripcion = descripcion[len(prefijo_release):]
-
-    if (
-        not titulo_cmp
-        or not descripcion.lower().startswith(titulo_cmp.lower())
-    ):
-        return descripcion.strip()
-
-    resto = descripcion[len(titulo_cmp):].lstrip(" \t\r\n-–—:.,;|")
-    if fuente:
-        fuente_cmp = fuente.strip()
-        if resto[:len(fuente_cmp)].lower() == fuente_cmp.lower():
-            resto = resto[len(fuente_cmp):].lstrip(" \t\r\n-–—:.,;|")
-
-    return resto.strip()
-
-
-def limpiar_descripcion_noticia(titulo, descripcion, fuente, enlace=""):
-    """Quita coletillas y título repetido, dejando el texto listo para mostrar.
-
-    Si el `enlace` es de youtube.com, quita además la publicidad inicial.
-    """
-    descripcion = quitar_boilerplate(descripcion)
-    if _es_enlace_de_youtube(enlace):
-        descripcion = quitar_publicidad_inicial_youtube(descripcion)
-    return quitar_titulo_repetido(titulo, descripcion, fuente)
-
-
-def mostrar_descripcion(texto):
-    """Muestra un texto ajustado a 100 columnas con sangría de 3 espacios."""
-    print(
-        textwrap.fill(
-            texto,
-            width=100,
-            initial_indent="   ",
-            subsequent_indent="   ",
-        )
-    )
 
 
 def _clave_repetida(clave, *conjuntos):
@@ -913,193 +776,42 @@ def repartir_por_turnos(
     return elegidas, duplicadas, misma_historia_repetida
 
 
-def hace_cuanto(fecha):
-    """Devuelve un texto relativo como 'hace 3 h' para una fecha UTC."""
-    segundos = max(0, int(time.time() - fecha))
-    if segundos < 60:
-        return "hace un momento"
+def texto_resultados_de_ayer(hoy=None, descargar=None):
+    """Prepara el mensaje HTML con los resultados de fútbol del día anterior.
 
-    minutos = segundos // 60
-    if minutos < 60:
-        return f"hace {minutos} min"
-
-    horas = minutos // 60
-    if horas < 24:
-        return f"hace {horas} h"
-
-    dias = horas // 24
-    if dias == 1:
-        return "hace 1 día"
-    return f"hace {dias} días"
-
-
-def formatear_fecha(fecha):
-    """Convierte un timestamp UTC a la hora local del sistema."""
-    return datetime.fromtimestamp(fecha).strftime("%Y-%m-%d %H:%M")
-
-
-def mostrar_noticia(noticia, numero, max_descripcion):
-    """Muestra una noticia normalizada del radar."""
-    titulo = fuentes.limpiar_texto(noticia["titulo"])
-    print(f"{numero}. {titulo}")
-    print(
-        f"   {noticia['fuente']} · {hace_cuanto(noticia['fecha'])} · "
-        f"{formatear_fecha(noticia['fecha'])}"
-    )
-    print(f"   {noticia['enlace']}")
-
-    descripcion = recortar(noticia["descripcion"], max_descripcion)
-    if descripcion:
-        mostrar_descripcion(descripcion)
-    print()
-
-
-def esta_excluida(noticia, excluir):
-    """Devuelve True si algún texto aparece en el título o en el enlace.
-
-    La comparación no distingue mayúsculas. Una lista vacía o ausente no
-    excluye nada. Es una función pura: solo lee sus argumentos.
+    Devuelve el texto o None si ayer no hubo partidos (o fallaron todas las
+    consultas). Los fallos se muestran como avisos y no detienen el radar.
     """
-    if not excluir:
-        return False
-
-    titulo = (noticia.get("titulo") or "").lower()
-    enlace = (noticia.get("enlace") or "").lower()
-    for texto in excluir:
-        patron = texto.lower()
-        if patron in titulo or patron in enlace:
-            return True
-    return False
+    if hoy is None:
+        hoy = datetime.now().date()
+    ayer = hoy - timedelta(days=1)
+    argumentos = {} if descargar is None else {"descargar": descargar}
+    bloques, avisos = resultados_futbol.resultados_del_dia(ayer, **argumentos)
+    for aviso in avisos:
+        print(f"Aviso: {aviso}")
+    return resultados_futbol.formatear_resultados(ayer, bloques)
 
 
-def coincide_titulo_o_medio(noticia, textos):
-    """Devuelve True si algún texto aparece en el título o en el medio.
+def anadir_mensaje_resultados(mensajes, texto):
+    """Inserta el mensaje de resultados antes del resumen final.
 
-    El medio es el nombre de la fuente (en las noticias de Google News, el
-    medio real). La comparación no distingue mayúsculas, pero sí tildes. Una
-    lista vacía o ausente no excluye nada.
+    No es obligatorio: si falla su envío, las noticias se siguen registrando
+    en el historial. No lleva noticias, así que tampoco se registra.
     """
-    if not textos:
-        return False
-
-    titulo = (noticia.get("titulo") or "").lower()
-    medio = (noticia.get("fuente") or "").lower()
-    for texto in textos:
-        patron = texto.lower()
-        if patron in titulo or patron in medio:
-            return True
-    return False
-
-
-# Estos filtros son deliberadamente específicos. No se aplican palabras
-# genéricas como "precio", "comprar", "oferta" o "gratis": esas palabras
-# aparecen en noticias tecnológicas, económicas y deportivas que sí queremos.
-RE_QUIZ_DEPORTES = re.compile(
-    r"(?i)\b(quiz|quizzes|trivia|cuestionario|cuestionarios|"
-    r"concurso de preguntas|concursos de preguntas|brainteaser)\b"
-)
-
-# Videojuegos: guías que se publican con forma de noticia. Se miran solo al
-# principio del título. "Cómo" y "Dónde" solo cuentan si les sigue una palabra
-# en minúscula (un verbo: "Cómo conseguir…", "Dónde está…"); con un nombre
-# propio es un reportaje ("Cómo Nintendo forjó…"). "Todos los…" solo cuenta con
-# logros, trofeos, coleccionables o secretos: "Todos los anuncios del Indie
-# World" es una noticia. Esta expresión distingue mayúsculas a propósito.
-RE_GUIA_VIDEOJUEGOS = re.compile(
-    r"^\s*[CcDd](?:[oó]mo|[oó]nde)\s+[a-záéíóúüñ]"
-    r"|(?i:^\s*gu[ií]as?\b|^\s*trucos?\b"
-    r"|^\s*tod[oa]s l[oa]s (?:logros|trofeos|coleccionables|secretos)\b)"
-)
-
-# Tiendas: "rebaja" o "descuento" junto a una tienda es un chollo; junto al
-# fabricante ("Sony rebaja el precio de PS5") es una noticia de la industria.
-# GAME (la cadena de tiendas) solo en mayúsculas, para no confundirla con
-# "Game Pass".
-_TIENDAS = (
-    r"(?:(?i:amazon|mediamarkt|ps store|playstation store|nintendo eshop|eshop"
-    r"|steam|microsoft store|xbox store|el corte ingl[eé]s|carrefour|fnac"
-    r"|aliexpress|instant gaming)|\bGAME\b)"
-)
-
-# Videojuegos: ofertas. Solo expresiones propias de chollos; "rebaja" o
-# "descuento" a secas no bastan.
-RE_OFERTA_VIDEOJUEGOS = re.compile(
-    r"(?i:\ben oferta\b|\bofertas?\b|\bchollo|\bprecios? m[ií]nimos?\b"
-    r"|\brebajad[oa]s\b|\blas rebajas\b|\brebajas de\b"
-    r"|\b(?:black friday|prime day|cyber monday|days of play)\b"
-    r"|\bmenos de \d[\d.,]* ?euros?\b|\bpor menos de\b.*\beuros?\b"
-    r"|\d+ ?% de descuento|\bhasta (?:un |el )?\d+ ?%|\bll[eé]vate\b"
-    r"|\bprecio reducido\b)"
-    rf"|{_TIENDAS}.*(?i:\brebaj|\bdescuent)"
-    rf"|(?i:\brebaj|\bdescuent)\w*.*{_TIENDAS}"
-)
-
-# En Gigantes el patrón de URL es la señal principal. Este título solo se usa
-# como respaldo para promociones muy concretas de libros, regalos o sorteos.
-# No incluye "suscripción" a propósito para no descartar noticias legítimas.
-RE_PROMO_GIGANTES = re.compile(
-    r"(?i)\b(gratis|gratuito|gratuita)\b.*\b(libro|promoci[oó]n|regalo|sorteo)\b"
-)
-
-
-def _host_y_ruta(url):
-    """Devuelve (host, ruta) en minúsculas o ("", "") si la URL no es válida."""
-    try:
-        partes = urllib.parse.urlsplit(url)
-    except ValueError:
-        return "", ""
-
-    host = (partes.hostname or "").lower().rstrip(".")
-    return host, partes.path.lower()
-
-
-def _es_dominio(host, dominio):
-    """Indica si el host es el dominio indicado o un subdominio suyo."""
-    return host == dominio or host.endswith("." + dominio)
-
-
-def motivo_descarte_contenido(noticia):
-    """Devuelve el motivo para descartar una noticia, o None si se mantiene.
-
-    Se usan solo el título, el enlace y la categoría. No se analizan las
-    descripciones porque contienen textos de patrocinio, avisos de producto y
-    ofertas que no deben afectar a la selección.
-    """
-    host, ruta = _host_y_ruta(noticia.get("enlace") or "")
-    titulo = noticia.get("titulo") or ""
-    categoria = noticia.get("categoria") or ""
-
-    # Comentarios personales de Hacker News publicados por Simon Willison.
-    if _es_dominio(host, "simonwillison.net") and re.search(
-        r"/hn-\d+/?$", ruta
-    ):
-        return "hacker_news"
-
-    # Secciones comerciales identificadas por su URL estable.
-    if _es_dominio(host, "xataka.com") and ruta.startswith("/seleccion/"):
-        return "comercial"
-    if _es_dominio(host, "marca.com") and ruta.startswith(
-        "/regalos-promociones/"
-    ):
-        return "comercial"
-    if _es_dominio(host, "gigantes.com"):
-        if "gratis-suscripcion" in ruta or RE_PROMO_GIGANTES.search(titulo):
-            return "comercial"
-
-    # Los quizzes deportivos se detectan solo por el título y la categoría.
-    if categoria in ("futbol", "baloncesto") and RE_QUIZ_DEPORTES.search(
-        titulo
-    ):
-        return "quiz"
-
-    # En videojuegos se busca la noticia de la industria: fuera guías y ofertas.
-    if categoria == "videojuegos":
-        if RE_GUIA_VIDEOJUEGOS.search(titulo):
-            return "guia"
-        if RE_OFERTA_VIDEOJUEGOS.search(titulo):
-            return "oferta"
-
-    return None
+    if not texto:
+        return mensajes
+    mensaje = {
+        "tipo": "texto",
+        "categoria": "resultados",
+        "noticias": [],
+        "texto": texto,
+        "obligatoria": False,
+    }
+    posicion = len(mensajes)
+    if mensajes and mensajes[-1].get("tipo") == "resumen":
+        posicion -= 1
+    mensajes.insert(posicion, mensaje)
+    return mensajes
 
 
 # Una fuente que descarga bien pero cuya entrada más reciente supera estos
@@ -1467,27 +1179,6 @@ def construir_radar(
     }
 
 
-def normalizar_motivo(motivo, limite=200):
-    """Deja el motivo en una sola línea, sin URLs y con longitud limitada."""
-    texto = " ".join(str(motivo or "").split())
-    texto = re.sub(r"https?://\S+", "[url omitida]", texto)
-    return texto[:limite]
-
-
-def mostrar_avisos(radar):
-    """Muestra las fuentes fallidas sin incluir URL ni datos sensibles."""
-    avisos = radar.get("avisos") or []
-    if not avisos:
-        return
-
-    print("Fuentes con error:")
-    for aviso in avisos:
-        categoria = aviso.get("categoria") or "sin categoría"
-        fuente = aviso.get("fuente") or "sin nombre"
-        motivo = normalizar_motivo(aviso.get("motivo")) or "sin detalle"
-        print(f"- {categoria} / {fuente}: {motivo}")
-
-
 def mostrar_dormidas(radar):
     """Muestra las fuentes dormidas; no imprime nada si no hay ninguna."""
     dormidas = radar.get("dormidas") or []
@@ -1500,128 +1191,6 @@ def mostrar_dormidas(radar):
         fuente = dormida.get("fuente") or "sin nombre"
         dias = dormida.get("dias")
         print(f"- {categoria} / {fuente}: última entrada hace {dias} días.")
-
-
-ETIQUETAS_DESCARTE = {
-    "misma_historia": "misma historia",
-    "historial": "misma historia (historial)",
-    "duplicada": "duplicada",
-}
-
-
-def _lineas_descartes(descartes, categoria_id=None):
-    """Da formato a los descartes de una categoría, uno por pareja de líneas.
-
-    Si la noticia con la que coincidió es de otra categoría, se indica cuál.
-    """
-    lineas = []
-    for descarte in descartes:
-        etiqueta = ETIQUETAS_DESCARTE.get(descarte["motivo"], descarte["motivo"])
-        lineas.append(
-            f"  [{etiqueta}] «{descarte['titulo']}» ({descarte['fuente']})"
-        )
-        if descarte.get("coincide_titulo"):
-            otra_categoria = descarte.get("coincide_categoria")
-            nota = (
-                f" [categoría: {otra_categoria}]"
-                if otra_categoria and otra_categoria != categoria_id
-                else ""
-            )
-            lineas.append(
-                f"      ≈ «{descarte['coincide_titulo']}» "
-                f"({descarte.get('coincide_fuente') or 'sin fuente'}){nota}"
-            )
-        else:
-            lineas.append("      ≈ (noticia ya mostrada en otra categoría)")
-    return lineas
-
-
-def mostrar_descartes(radar):
-    """Imprime el detalle de descartes de todas las categorías (--detalle).
-
-    Se usa en los modos de Telegram, que no pasan por mostrar_radar. No imprime
-    nada si el radar no incluye "descartes". No afecta a los mensajes.
-    """
-    for categoria in radar["categorias"]:
-        descartes = categoria.get("descartes")
-        if not descartes:
-            continue
-        print(f"Descartadas en detalle - {categoria['titulo']}:")
-        for linea in _lineas_descartes(descartes, categoria["id"]):
-            print(linea)
-        print()
-
-
-def mostrar_radar(radar, max_descripcion):
-    """Imprime el radar calculado y el resumen de descartes."""
-    for categoria in radar["categorias"]:
-        print(f"=== {categoria['titulo']} ===")
-
-        # Los avisos van tras la cabecera de su categoría, igual que cuando
-        # se imprimían durante la descarga de cada fuente.
-        for aviso in radar["avisos"]:
-            if aviso["categoria"] == categoria["id"]:
-                print(
-                    f'Aviso: la fuente "{aviso["fuente"]}" falló: '
-                    f'{aviso["motivo"]}'
-                )
-
-        if categoria["noticias"]:
-            for numero, noticia in enumerate(categoria["noticias"], start=1):
-                if numero > 1:
-                    print("-" * 40)
-                mostrar_noticia(noticia, numero, max_descripcion)
-        else:
-            print("Sin novedades en esta categoría.")
-            print()
-
-        partes = []
-        sin_fecha = categoria["omitidas"]["sin_fecha"]
-        excluidas = categoria["omitidas"]["excluidas"]
-        duplicadas = categoria["omitidas"]["duplicadas"]
-        ya_vistas = categoria["omitidas"]["ya_vistas"]
-        contenido = categoria["omitidas"].get("contenido", 0)
-        misma_historia_repetida = categoria["omitidas"].get("misma_historia", 0)
-        if sin_fecha:
-            partes.append(f"{sin_fecha} sin fecha")
-        if contenido:
-            texto_contenido = elegir_plural(
-                contenido,
-                "descartada por contenido",
-                "descartadas por contenido",
-            )
-            partes.append(f"{contenido} {texto_contenido}")
-        if excluidas:
-            partes.append(
-                f"{excluidas} "
-                f"{elegir_plural(excluidas, 'excluida', 'excluidas')}"
-            )
-        if duplicadas:
-            partes.append(
-                f"{duplicadas} "
-                f"{elegir_plural(duplicadas, 'duplicada', 'duplicadas')}"
-            )
-        if misma_historia_repetida:
-            partes.append(f"{misma_historia_repetida} misma historia")
-        if ya_vistas:
-            partes.append(
-                f"{ya_vistas} "
-                f"{elegir_plural(ya_vistas, 'ya vista', 'ya vistas')}"
-            )
-        if partes:
-            print("Omitidas: " + ", ".join(partes))
-        if categoria.get("descartes"):
-            print("Descartadas en detalle:")
-            for linea in _lineas_descartes(
-                categoria["descartes"], categoria["id"]
-            ):
-                print(linea)
-        print()
-
-    print(
-        f"Fuentes consultadas: {radar['resumen']['fuentes_consultadas']}, "
-        f"con error: {radar['resumen']['con_error']}."
-    )
 
 
 def _todas_las_fuentes_fallaron(radar):
@@ -1760,6 +1329,15 @@ def main():
         ),
     )
     parser.add_argument(
+        "--resultados",
+        dest="resultados",
+        action="store_true",
+        help=(
+            "añade los resultados de ayer de LaLiga, Premier League y "
+            "Champions League (solo modo radar)"
+        ),
+    )
+    parser.add_argument(
         "--no-guardar",
         dest="no_guardar",
         action="store_true",
@@ -1873,6 +1451,11 @@ def main():
                 "Todas las fuentes fallaron; no se enviará ni se guardará nada."
             )
             return 1
+        # Los resultados se piden después de comprobar las fuentes: si todo
+        # falló no se envía nada, tampoco los resultados.
+        texto_resultados = None
+        if argumentos.resultados:
+            texto_resultados = texto_resultados_de_ayer()
         if argumentos.telegram:
             mensajes = formato_telegram.formatear_radar(
                 radar,
@@ -1880,6 +1463,7 @@ def main():
                 hace_cuanto,
                 argumentos.imagenes,
             )
+            anadir_mensaje_resultados(mensajes, texto_resultados)
             resultados = telegram_envio.enviar_mensajes(
                 mensajes, credenciales
             )
@@ -1901,6 +1485,7 @@ def main():
                 hace_cuanto,
                 argumentos.imagenes,
             )
+            anadir_mensaje_resultados(mensajes, texto_resultados)
             for numero, mensaje in enumerate(mensajes, start=1):
                 tipo = mensaje.get("tipo", "texto")
                 if tipo == "foto":
@@ -1927,6 +1512,9 @@ def main():
         else:
             mostrar_radar(radar, argumentos.descripcion)
             mostrar_dormidas(radar)
+            if texto_resultados:
+                print()
+                print(resultados_futbol.texto_plano(texto_resultados))
     except Exception as error:
         print(f"Error inesperado durante el radar: {error}")
         return 1

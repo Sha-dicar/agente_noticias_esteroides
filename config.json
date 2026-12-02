@@ -58,7 +58,7 @@
       "titulo": "Fútbol",
       "temas": ["Real Madrid", "LaLiga", "Premier League"],
       "fuentes": [
-        {"nombre": "AS futbol", "url": "https://feeds.as.com/mrss-s/pages/as/site/as.com/section/futbol/portada/", "idioma": "es", "tipo": "actualidad", "excluir": ["/segunda/"]},
+        {"nombre": "El Mundo futbol", "url": "https://e00-elmundo.uecdn.es/elmundodeporte/rss/futbol.xml", "idioma": "es", "tipo": "actualidad"},
         {"nombre": "Marca Real Madrid", "url": "https://e00-marca.uecdn.es/rss/futbol/real-madrid.xml", "idioma": "es", "tipo": "actualidad"},
         {"nombre": "BBC Sport futbol", "url": "https://feeds.bbci.co.uk/sport/football/rss.xml", "idioma": "en", "tipo": "actualidad", "excluir": ["/iplayer/", "/videos/"], "max": 1},
         {"nombre": "BBC Sport Premier League", "url": "https://feeds.bbci.co.uk/sport/football/premier-league/rss.xml", "idioma": "en", "tipo": "actualidad", "excluir": ["/iplayer/", "/videos/"]},

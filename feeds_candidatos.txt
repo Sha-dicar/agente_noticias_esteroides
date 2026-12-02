@@ -49,3 +49,4 @@ videojuegos|AnaitGames|https://www.anaitgames.com/feed
 videojuegos|3DJuegos|https://www.3djuegos.com/feedburner.xml
 videojuegos|Vida Extra|https://www.vidaextra.com/feedburner.xml
 videojuegos|HobbyConsolas|https://www.hobbyconsolas.com/rss
+futbol|El Mundo futbol|https://e00-elmundo.uecdn.es/elmundodeporte/rss/futbol.xml

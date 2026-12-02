@@ -3,16 +3,13 @@
 import argparse
 import calendar
 import time
-import urllib.error
-import urllib.request
 from datetime import datetime, timezone
 
 import feedparser
 
+import fuentes
 
-CABECERAS = {
-    "User-Agent": "agente-noticias-personal/0.1 (uso personal, aprendizaje)"
-}
+
 CAMPOS_INTERES = (
     "published_parsed",
     "updated_parsed",
@@ -137,31 +134,10 @@ def mostrar_resultado(
 
 def comprobar_feed(categoria, nombre, url):
     """Descarga y analiza un feed; devuelve 'ok', 'aviso' o 'fallo'."""
-    codigo = "-"
-    motivo = None
-    datos = None
-
-    try:
-        peticion = urllib.request.Request(url, headers=CABECERAS)
-        # Pasamos bytes a feedparser para que la descarga use nuestro timeout
-        # y nuestra cabecera, en lugar de dejar que feedparser vuelva a pedir.
-        with urllib.request.urlopen(peticion, timeout=15) as respuesta:
-            codigo = respuesta.getcode() or "-"
-            datos = respuesta.read()
-    except urllib.error.HTTPError as error:
-        codigo = error.code
-        motivo = f"HTTP {error.code}: {error.reason}"
-    except urllib.error.URLError as error:
-        if isinstance(error.reason, TimeoutError):
-            motivo = "Timeout de 15 segundos."
-        else:
-            motivo = f"Error de conexión: {error.reason}"
-    except TimeoutError:
-        motivo = "Timeout de 15 segundos."
-    except OSError as error:
-        motivo = f"Error de red: {error}"
-    except Exception as error:
-        motivo = f"Error inesperado al descargar: {error}"
+    # Se descarga exactamente igual que en el radar (gzip, límite de tamaño,
+    # timeout y User-Agent): así lo que pasa aquí pasará también allí.
+    datos, codigo, motivo = fuentes.descargar_datos(url)
+    codigo = codigo or "-"
 
     if motivo:
         mostrar_resultado(

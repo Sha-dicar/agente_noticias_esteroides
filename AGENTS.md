@@ -32,6 +32,9 @@ Proyecto de aprendizaje en Python 3.12 (Windows, PowerShell). El usuario es prin
 ## Estructura
 - `noticias.py`: programa principal (modo temas y modo radar).
 - `fuentes.py`: descarga y normalización de feeds.
+- `descripciones.py`, `filtros.py` y `presentacion.py`: limpieza de descripciones, filtros de contenido y salida por terminal del radar.
+- `resultados.py`: resultados de fútbol del día anterior (`--resultados`).
+- `formato_telegram.py`, `telegram_texto.py` y `telegram_envio.py`: mensajes y envío por Telegram.
 - `historial.py`: historial local (carpeta `datos/`, ignorada por Git).
 - `config.json`: categorías, temas y fuentes. `comprobar_feeds.py` y `feeds_candidatos.txt`: diagnóstico.
 - `docs/decisiones.md`: decisiones del proyecto.

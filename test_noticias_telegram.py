@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 import noticias
+import presentacion
 
 
 def crear_noticia(titulo):
@@ -784,7 +785,7 @@ class TestAvisosFuentes(unittest.TestCase):
     def test_normaliza_y_limita_motivo(self):
         motivo = "Error\n\n  HTTP   500\t" + ("x" * 250)
 
-        normalizado = noticias.normalizar_motivo(motivo)
+        normalizado = presentacion.normalizar_motivo(motivo)
 
         self.assertEqual(len(normalizado), 200)
         self.assertNotIn("\n", normalizado)

@@ -111,10 +111,6 @@ class TestConfig(unittest.TestCase):
             ): ["/iplayer/", "/videos/"],
             "https://feeds.bbci.co.uk/news/business/rss.xml": ["/videos/"],
             "https://www.theverge.com/rss/index.xml": ["/entertainment/"],
-            (
-                "https://feeds.as.com/mrss-s/pages/as/site/as.com/"
-                "section/futbol/portada/"
-            ): ["/segunda/"],
             "https://www.gigantes.com/feed/": ["/wnba/"],
         }
 
@@ -169,6 +165,18 @@ class TestConfig(unittest.TestCase):
         ):
             self.assertEqual(self.por_url[url]["max"], 1)
 
+    def test_as_sustituido_por_el_mundo_futbol(self):
+        # AS traía muchos directos, encuestas y promociones (25 nov 2026).
+        urls = [fuente["url"] for fuente in self.categorias["futbol"]["fuentes"]]
+        self.assertNotIn(
+            "https://feeds.as.com/mrss-s/pages/as/site/as.com/"
+            "section/futbol/portada/",
+            urls,
+        )
+        self.assertIn(
+            "https://e00-elmundo.uecdn.es/elmundodeporte/rss/futbol.xml", urls
+        )
+
     def test_bbc_news_world_eliminada(self):
         self.assertNotIn(
             "https://feeds.bbci.co.uk/news/world/rss.xml", self.por_url
@@ -204,10 +212,6 @@ class TestConfig(unittest.TestCase):
             "https://simonwillison.net/atom/everything/",
             "https://feeds.bbci.co.uk/news/business/rss.xml",
             "https://www.theverge.com/rss/index.xml",
-            (
-                "https://feeds.as.com/mrss-s/pages/as/site/as.com/"
-                "section/futbol/portada/"
-            ),
             "https://www.anaitgames.com/feed",
             "https://www.3djuegos.com/feedburner.xml",
             "https://www.vidaextra.com/feedburner.xml",

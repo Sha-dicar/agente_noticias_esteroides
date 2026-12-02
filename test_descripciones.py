@@ -2,6 +2,7 @@
 
 import unittest
 
+import descripciones
 import fuentes
 import noticias
 
@@ -547,7 +548,7 @@ ENLACE_Y_CUPON = (
     "🔗 DonDominio: https://dondominio.com/\n🎁 Usa el cupón: MIDUCLUB26"
 )
 UTIL = "El 12 de noviembre, Microsoft 365 se cayó en más de 70 países."
-QUITAR = noticias.quitar_publicidad_inicial_youtube
+QUITAR = descripciones.quitar_publicidad_inicial_youtube
 
 
 class TestPublicidadInicialYouTube(unittest.TestCase):

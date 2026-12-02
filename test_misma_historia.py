@@ -14,6 +14,7 @@ from unittest import mock
 import fuentes
 import historial
 import noticias
+import presentacion
 
 
 AHORA = 1_800_000_000
@@ -1100,7 +1101,7 @@ class TestDetalleEntreCategorias(unittest.TestCase):
         texto = salida.getvalue()
         self.assertIn(f"≈ «{JENSEN_ARS}» (Ars) [categoría: ia]", texto)
 
-        lineas = noticias._lineas_descartes(
+        lineas = presentacion._lineas_descartes(
             [
                 {
                     "motivo": "misma_historia",

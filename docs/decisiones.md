@@ -25,7 +25,6 @@
 - Sin IA ni correo por ahora; duplicados exactos, misma historia con titulares distintos, historial local, temas de Google News y Telegram ya implementados.
 
 ## Pendiente
-- Aplicar gzip tambien en `comprobar_feeds.py`.
 - Revisar los canales de YouTube configurados (MoureDev, midudev, Dot CSV Lab, Guy in a Cube).
 - Relevancia estacional del baloncesto, traduccion, resumen con IA, correo, X.
 - Decidir si los temas de Google News se consultan por separado (una peticion por tema) para que uno no domine.
@@ -85,3 +84,10 @@
 - Pendiente de valorar con uso real: siguen entrando curiosidades de GTA 6 que no son de industria.
 - Activacion en GitHub: rama `historial` creada, `RADAR_PRODUCCION_ACTIVA=true` y primera produccion manual con historial.
 - Se quita `--imagenes 2` del workflow: con 2 fotos por categoria casi todo llegaba como texto. Ahora cada noticia con imagen valida va como foto (unas 30 por ejecucion), a cambio de mas mensajes.
+
+## Hecho (25 nov)
+- Filtro de pasatiempos en todas las categorias: Wordle, "palabra del dia" y "solucion de hoy" (HobbyConsolas publica el Wordle a diario). Sin "Connections" ni "Strands": salen en noticias reales de IA.
+- AS futbol se sustituye por El Mundo futbol (comprobado con `comprobar_feeds.py`: HTTP 200, 49 entradas, ultima del mismo dia). AS traia directos, encuestas, promociones y fichas de pretemporada. Marca no sirve: sus secciones de LaLiga, Champions y Premier estaban paradas desde el 5-7 nov y la portada mezcla todo. Descartados tambien El Pais futbol (404), Relevo (404), Sport (406), Mundo Deportivo (casi todo declaraciones) y El Confidencial deportes (mezcla tenis).
+- Resultados de futbol: un mensaje diario con los partidos terminados de ayer de LaLiga, Premier y Champions, solo en la ejecucion de las 07:17 (`--resultados`). Fuente: marcador publico de ESPN en JSON, sin clave y con nombres en espanol; no es una API oficial y puede cambiar. Se eligio "resultados de ayer en la manana" porque no repite partidos sin necesidad de historial. Sin penaltis, prorroga ni numero de jornada.
+- `comprobar_feeds.py` descarga con `fuentes.descargar_datos`, la misma descarga del radar (gzip, 5 MB, timeout y User-Agent): lo que pasa en el comprobador pasa en el radar. Comprobado: 52 candidatos OK, DeepMind incluida.
+- `noticias.py` se divide sin cambiar el comportamiento: `descripciones.py` (limpieza), `filtros.py` (filtros de contenido) y `presentacion.py` (salida por terminal). `noticias.py` conserva el calculo del radar, la misma historia, la configuracion y `main`.

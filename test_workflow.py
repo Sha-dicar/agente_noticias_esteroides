@@ -136,8 +136,11 @@ class TestWorkflow(unittest.TestCase):
         ]
 
         self.assertEqual(len(comandos), 1)
-        self.assertTrue(comandos[0].rstrip().endswith("$RADAR_LIMITES"))
+        self.assertTrue(
+            comandos[0].rstrip().endswith("$RADAR_LIMITES $RADAR_RESULTADOS")
+        )
         self.assertNotIn('"$RADAR_LIMITES"', comandos[0])
+        self.assertNotIn('"$RADAR_RESULTADOS"', comandos[0])
         self.assertIn("--sin-historial", comandos[0])
         self.assertIn("--no-guardar", comandos[0])
 
@@ -162,8 +165,11 @@ class TestWorkflow(unittest.TestCase):
         ]
 
         self.assertEqual(len(comandos), 1)
-        self.assertTrue(comandos[0].rstrip().endswith("$RADAR_LIMITES"))
+        self.assertTrue(
+            comandos[0].rstrip().endswith("$RADAR_LIMITES $RADAR_RESULTADOS")
+        )
         self.assertNotIn('"$RADAR_LIMITES"', comandos[0])
+        self.assertNotIn('"$RADAR_RESULTADOS"', comandos[0])
 
     def test_produccion_sin_historial_usa_comando_exacto(self):
         envio = self._bloque("Envío real")
@@ -182,7 +188,7 @@ class TestWorkflow(unittest.TestCase):
                 linea.strip()
                 == (
                     "python -u noticias.py --telegram --sin-historial "
-                    "--no-guardar $RADAR_LIMITES"
+                    "--no-guardar $RADAR_LIMITES $RADAR_RESULTADOS"
                 )
                 for linea in envio.splitlines()
             )
@@ -293,6 +299,43 @@ class TestWorkflow(unittest.TestCase):
             self.texto,
         )
         self.assertIn("git push origin HEAD:historial", self.texto)
+
+    def test_input_resultados_manual_por_defecto_no(self):
+        inicio = self.texto.index("      resultados:\n")
+        bloque = self.texto[inicio:self.texto.index("\n\npermissions:")]
+
+        self.assertIn("default: no", bloque)
+        self.assertIn("type: choice", bloque)
+        self.assertIn("          - si", bloque)
+
+    def test_resultados_solo_en_la_ejecucion_de_la_manana(self):
+        tramo = self._tramo_schedule()
+
+        self.assertIn("resultados=no", tramo)
+        self.assertIn('if [ "$EVENTO_CRON" = "17 7 * * *" ]; then', tramo)
+        self.assertIn("resultados=si", tramo)
+        # Las otras dos horas no se nombran: se quedan en "no".
+        self.assertNotIn("17 15", tramo)
+        self.assertNotIn("17 23", tramo)
+
+    def test_resultados_manual_y_salida(self):
+        modo = self._bloque("Determinar modo")
+
+        self.assertIn("INPUT_RESULTADOS: ${{ inputs.resultados }}", modo)
+        self.assertIn("EVENTO_CRON: ${{ github.event.schedule }}", modo)
+        self.assertIn('resultados="$INPUT_RESULTADOS"', modo)
+        self.assertIn(
+            'echo "resultados=$resultados" >> "$GITHUB_OUTPUT"', modo
+        )
+
+    def test_simulacion_y_envio_reciben_el_argumento_de_resultados(self):
+        expresion = (
+            "RADAR_RESULTADOS: ${{ steps.modo.outputs.resultados == 'si' "
+            "&& '--resultados' || '' }}"
+        )
+        for nombre in ("Simulación", "Envío real"):
+            with self.subTest(paso=nombre):
+                self.assertIn(expresion, self._bloque(nombre))
 
 
 if __name__ == "__main__":

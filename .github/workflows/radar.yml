@@ -26,6 +26,14 @@ on:
         options:
           - no
           - si
+      resultados:
+        description: 'añadir los resultados de fútbol de ayer'
+        required: true
+        default: no
+        type: choice
+        options:
+          - no
+          - si
 
 permissions:
   contents: write
@@ -54,6 +62,9 @@ jobs:
           INPUT_MODO: ${{ inputs.modo }}
           INPUT_HISTORIAL: ${{ inputs.historial }}
           VAR_PRODUCCION_ACTIVA: ${{ vars.RADAR_PRODUCCION_ACTIVA }}
+          INPUT_RESULTADOS: ${{ inputs.resultados }}
+          # Expresión cron de la ejecución programada (vacía en las manuales).
+          EVENTO_CRON: ${{ github.event.schedule }}
         run: |
           if [ "${{ github.event_name }}" = "schedule" ]; then
             historial=no
@@ -63,14 +74,22 @@ jobs:
             else
               modo=desactivado
             fi
+            # Los resultados de ayer solo van en la ejecución de la mañana.
+            resultados=no
+            if [ "$EVENTO_CRON" = "17 7 * * *" ]; then
+              resultados=si
+            fi
           else
             modo="$INPUT_MODO"
             historial="$INPUT_HISTORIAL"
+            resultados="$INPUT_RESULTADOS"
           fi
           echo "modo=$modo" >> "$GITHUB_OUTPUT"
           echo "historial=$historial" >> "$GITHUB_OUTPUT"
+          echo "resultados=$resultados" >> "$GITHUB_OUTPUT"
           echo "Modo: $modo"
           echo "Historial: $historial"
+          echo "Resultados: $resultados"
 
       - name: Programación desactivada
         if: steps.modo.outputs.modo == 'desactivado'
@@ -136,7 +155,11 @@ jobs:
       - name: Simulación
         if: steps.modo.outputs.modo == 'simulacion'
         shell: bash
-        run: python -u noticias.py --telegram-simular --sin-historial --no-guardar $RADAR_LIMITES
+        env:
+          # "--resultados" o vacío; sin comillas en el comando para que, vacío,
+          # no se pase ningún argumento.
+          RADAR_RESULTADOS: ${{ steps.modo.outputs.resultados == 'si' && '--resultados' || '' }}
+        run: python -u noticias.py --telegram-simular --sin-historial --no-guardar $RADAR_LIMITES $RADAR_RESULTADOS
 
       - name: Envío real
         id: radar
@@ -145,6 +168,7 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          RADAR_RESULTADOS: ${{ steps.modo.outputs.resultados == 'si' && '--resultados' || '' }}
         run: |
           set +e
           if [ -z "${TELEGRAM_BOT_TOKEN:-}" ] || [ -z "${TELEGRAM_CHAT_ID:-}" ]; then
@@ -153,9 +177,9 @@ jobs:
             exit 0
           fi
           if [ "${{ steps.modo.outputs.historial }}" = "si" ]; then
-            python -u noticias.py --telegram --historial "$GITHUB_WORKSPACE/historial-repo/datos/historial.json" $RADAR_LIMITES
+            python -u noticias.py --telegram --historial "$GITHUB_WORKSPACE/historial-repo/datos/historial.json" $RADAR_LIMITES $RADAR_RESULTADOS
           else
-            python -u noticias.py --telegram --sin-historial --no-guardar $RADAR_LIMITES
+            python -u noticias.py --telegram --sin-historial --no-guardar $RADAR_LIMITES $RADAR_RESULTADOS
           fi
           codigo=$?
           echo "codigo=$codigo" >> "$GITHUB_OUTPUT"

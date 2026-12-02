@@ -723,3 +723,48 @@ class TestMuestraRealVideojuegos(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestFiltroPasatiempos(unittest.TestCase):
+    """El Wordle y sus soluciones diarias se descartan en cualquier categoría."""
+
+    def motivo(self, titulo, categoria="videojuegos"):
+        noticia = crear_noticia(titulo, "https://example.com/n", categoria)
+        return noticias.motivo_descarte_contenido(noticia)
+
+    def test_wordle_real_de_hobbyconsolas(self):
+        # Título real de HobbyConsolas (25 nov 2026).
+        titulo = (
+            "Wordle español y tildes: Solución para hoy 25 de noviembre "
+            "de 2026"
+        )
+        self.assertEqual(self.motivo(titulo), "pasatiempo")
+
+    def test_variantes_de_pasatiempo(self):
+        titulos = [
+            "Wordle en español hoy: pistas y respuesta",
+            "WORDLE 1620: la palabra de hoy",
+            "La palabra del día: solución del miércoles",
+            "Soluciones de hoy del crucigrama",
+        ]
+        for titulo in titulos:
+            with self.subTest(titulo=titulo):
+                self.assertEqual(self.motivo(titulo), "pasatiempo")
+
+    def test_se_aplica_en_cualquier_categoria(self):
+        titulo = "Wordle en español: solución de hoy"
+        for categoria in ("futbol", "actualidad_finanzas", "ia_programacion"):
+            with self.subTest(categoria=categoria):
+                self.assertEqual(self.motivo(titulo, categoria), "pasatiempo")
+
+    def test_noticias_reales_parecidas_se_mantienen(self):
+        # Títulos reales que comparten palabras con los pasatiempos.
+        titulos = [
+            "How Grupo Boticário uses AI to strengthen human connections",
+            "From the Hugging Face Hub to robot hardware with Strands Agents",
+            '"La violencia de hoy no es producto del acuerdo de paz"',
+            "La solución de Valve para la Steam Machine llegará en 2027",
+        ]
+        for titulo in titulos:
+            with self.subTest(titulo=titulo):
+                self.assertIsNone(self.motivo(titulo, "actualidad_finanzas"))
