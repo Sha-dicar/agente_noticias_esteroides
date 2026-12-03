@@ -69,6 +69,9 @@ def formatear_fecha(fecha):
 def mostrar_noticia(noticia, numero, max_descripcion):
     """Muestra una noticia normalizada del radar."""
     titulo = fuentes.limpiar_texto(noticia["titulo"])
+    # Noticias que mencionan a un jugador o equipo seguido (seguidos.py).
+    if noticia.get("seguido"):
+        titulo = f"⭐ {titulo}"
     print(f"{numero}. {titulo}")
     print(
         f"   {noticia['fuente']} · {hace_cuanto(noticia['fecha'])} · "

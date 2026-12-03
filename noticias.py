@@ -7,12 +7,17 @@ import time
 import urllib.parse
 from datetime import datetime, timedelta, timezone
 
+import baloncesto
+import efemerides
 import formato_telegram
 import fuentes
 import historial
+import porra
 import resultados as resultados_futbol
+import seguidos
 import telegram_envio
 import telegram_texto
+import tendencias
 from descripciones import limpiar_descripcion_noticia
 from filtros import (
     coincide_titulo_o_medio,
@@ -365,11 +370,15 @@ def validar_config(datos, ruta):
             )
             return None
 
+        # Una categoría puede no tener feeds directos ("fuentes": []) si tiene
+        # temas: entonces todas sus noticias salen de Google News.
         lista_fuentes = categoria.get("fuentes")
-        if not isinstance(lista_fuentes, list) or not lista_fuentes:
+        if not isinstance(lista_fuentes, list) or (
+            not lista_fuentes and not temas
+        ):
             print(
                 f"En '{ruta}', la categoría '{categoria_id}' debe tener una "
-                'lista no vacía en "fuentes".'
+                'lista no vacía en "fuentes" (o una lista vacía y "temas").'
             )
             return None
 
@@ -776,33 +785,137 @@ def repartir_por_turnos(
     return elegidas, duplicadas, misma_historia_repetida
 
 
-def texto_resultados_de_ayer(hoy=None, descargar=None):
-    """Prepara el mensaje HTML con los resultados de fútbol del día anterior.
+def texto_resultados_de_ayer(hoy=None, descargar=None, mis_seguidos=None):
+    """Prepara el mensaje HTML con los resultados del día anterior.
 
-    Devuelve el texto o None si ayer no hubo partidos (o fallaron todas las
-    consultas). Los fallos se muestran como avisos y no detienen el radar.
+    Junta, por este orden: fútbol (LaLiga, Premier y Champions), la selección
+    española de fútbol si jugó, el Real Madrid en la Euroliga y la noche de la
+    NBA de los equipos y jugadores seguidos (`mis_seguidos`, de config.json).
+
+    Devuelve el texto o None si no hubo nada que contar. Los fallos se
+    muestran como avisos y no detienen el radar.
     """
     if hoy is None:
         hoy = datetime.now().date()
     ayer = hoy - timedelta(days=1)
     argumentos = {} if descargar is None else {"descargar": descargar}
     bloques, avisos = resultados_futbol.resultados_del_dia(ayer, **argumentos)
+
+    bloque, aviso = resultados_futbol.resultado_seleccion(ayer, **argumentos)
+    if bloque:
+        bloques.append(bloque)
+    avisos.extend([aviso] if aviso else [])
+
+    lineas_madrid, aviso = baloncesto.madrid_euroliga(ayer, **argumentos)
+    avisos.extend([aviso] if aviso else [])
+
+    mis_seguidos = mis_seguidos or []
+    lineas_nba, avisos_nba = baloncesto.noche_nba(
+        baloncesto.dia_nba_de_la_noche(hoy),
+        seguidos.nombres_de_tipo(mis_seguidos, "jugador"),
+        seguidos.nombres_de_tipo(mis_seguidos, "equipo"),
+        **argumentos,
+    )
+    avisos.extend(avisos_nba)
+
     for aviso in avisos:
         print(f"Aviso: {aviso}")
-    return resultados_futbol.formatear_resultados(ayer, bloques)
+    extras = [
+        ("Euroliga · Real Madrid", lineas_madrid),
+        ("NBA · tus jugadores y equipos", lineas_nba),
+    ]
+    return resultados_futbol.formatear_resultados(ayer, bloques, extras)
 
 
-def anadir_mensaje_resultados(mensajes, texto):
-    """Inserta el mensaje de resultados antes del resumen final.
+def texto_tendencias_de_hoy(descargar=None):
+    """Prepara el mensaje HTML con las tendencias de búsqueda en España.
+
+    Devuelve el texto o None si falló la descarga o no hubo tendencias. El
+    fallo se muestra como aviso y no detiene el radar.
+    """
+    argumentos = {} if descargar is None else {"descargar": descargar}
+    texto, aviso = tendencias.tendencias_de_hoy(**argumentos)
+    if aviso:
+        print(f"Aviso: {aviso}")
+    return texto
+
+
+def texto_efemeride_de_hoy(hoy=None, descargar=None):
+    """Prepara el mensaje HTML "Tal día como hoy" (deporte o tecnología).
+
+    Devuelve el texto o None si falló la descarga o ese día no hay ninguna
+    efeméride de esos temas. El fallo se muestra como aviso.
+    """
+    argumentos = {} if descargar is None else {"descargar": descargar}
+    texto, aviso = efemerides.efemeride_de_hoy(hoy, **argumentos)
+    if aviso:
+        print(f"Aviso: {aviso}")
+    return texto
+
+
+def ejecutar_porra(argumentos, credenciales, hoy=None, descargar=None):
+    """Cierra las encuestas anteriores, manda el resumen y abre las de hoy.
+
+    Solo habla con Telegram con --telegram; en simulación y en terminal
+    muestra lo que haría. Los fallos son avisos. Devuelve False solo si no se
+    pudo guardar el estado (las encuestas enviadas quedarían sin cerrar).
+    """
+    if hoy is None:
+        hoy = datetime.now().date()
+    argumentos_descarga = {} if descargar is None else {"descargar": descargar}
+    estado, aviso = porra.cargar(argumentos.porra_archivo)
+    avisos = [aviso] if aviso else []
+    partidos, avisos_partidos = porra.partidos_de_hoy(hoy, **argumentos_descarga)
+    avisos.extend(avisos_partidos)
+
+    if not argumentos.telegram:
+        for aviso in avisos:
+            print(f"Aviso: {aviso}")
+        print()
+        print(porra.texto_simulacion(estado, partidos, hoy))
+        return True
+
+    def cerrar(message_id):
+        return telegram_envio.cerrar_encuesta(message_id, credenciales)
+
+    def enviar(pregunta, opciones):
+        # Misma pausa que entre mensajes, para no superar el ritmo de Telegram.
+        time.sleep(1.1)
+        return telegram_envio.enviar_encuesta(pregunta, opciones, credenciales)
+
+    lineas, avisos_cierre = porra.cerrar_pendientes(
+        estado, hoy, cerrar, **argumentos_descarga
+    )
+    avisos.extend(avisos_cierre)
+    resumen = porra.formatear_resumen(lineas, estado)
+    if resumen:
+        try:
+            telegram_envio.enviar_mensaje(resumen, credenciales, silencioso=True)
+            print("Resumen de la porra enviado")
+        except telegram_envio.ErrorTelegram as error:
+            avisos.append(f"Porra: no se pudo enviar el resumen ({error})")
+    avisos.extend(porra.abrir_encuestas(estado, partidos, enviar, hoy))
+    print(f"Porra: {len(estado['pendientes'])} encuestas abiertas")
+    for aviso in avisos:
+        print(f"Aviso: {aviso}")
+
+    if argumentos.no_guardar:
+        return True
+    return porra.guardar(estado, argumentos.porra_archivo)
+
+
+def anadir_mensaje_resultados(mensajes, texto, categoria="resultados"):
+    """Inserta un mensaje extra (resultados o tendencias) antes del resumen.
 
     No es obligatorio: si falla su envío, las noticias se siguen registrando
     en el historial. No lleva noticias, así que tampoco se registra.
+    `categoria` solo identifica el mensaje ("resultados" o "tendencias").
     """
     if not texto:
         return mensajes
     mensaje = {
         "tipo": "texto",
-        "categoria": "resultados",
+        "categoria": categoria,
         "noticias": [],
         "texto": texto,
         "obligatoria": False,
@@ -1338,6 +1451,40 @@ def main():
         ),
     )
     parser.add_argument(
+        "--tendencias",
+        dest="tendencias",
+        action="store_true",
+        help=(
+            "añade las 5 búsquedas en tendencia en España según Google Trends "
+            "(solo modo radar)"
+        ),
+    )
+    parser.add_argument(
+        "--efemeride",
+        dest="efemeride",
+        action="store_true",
+        help=(
+            "añade una efeméride de deporte o tecnología de la Wikipedia "
+            "(\"Tal día como hoy\"; solo modo radar)"
+        ),
+    )
+    parser.add_argument(
+        "--porra",
+        dest="porra",
+        action="store_true",
+        help=(
+            "cierra las encuestas de la porra de días anteriores y abre las "
+            "de los partidos de hoy (Champions y Real Madrid; solo modo radar)"
+        ),
+    )
+    parser.add_argument(
+        "--porra-archivo",
+        dest="porra_archivo",
+        default=porra.RUTA_POR_DEFECTO,
+        metavar="RUTA",
+        help="estado de la porra (por defecto: datos/porra.json)",
+    )
+    parser.add_argument(
         "--no-guardar",
         dest="no_guardar",
         action="store_true",
@@ -1402,6 +1549,13 @@ def main():
     if categorias is None:
         return 1
 
+    # Jugadores y equipos seguidos: marcan noticias con ⭐ y se buscan en la
+    # NBA de la noche anterior. Es una clave opcional de config.json.
+    mis_seguidos, problema = seguidos.validar_seguidos(datos)
+    if problema:
+        print(f"En '{argumentos.config}', {problema}.")
+        return 1
+
     if argumentos.categoria:
         if argumentos.categoria not in categorias:
             print(
@@ -1432,6 +1586,7 @@ def main():
 
     noticias_entregadas = None
     resultados = []
+    porra_guardada = True
     try:
         radar = construir_radar(
             categorias,
@@ -1442,6 +1597,7 @@ def main():
             usar_temas=not argumentos.sin_temas,
             detalle=argumentos.detalle,
         )
+        seguidos.marcar_radar(radar, mis_seguidos)
         if argumentos.telegram or argumentos.telegram_simular:
             mostrar_avisos(radar)
             mostrar_dormidas(radar)
@@ -1451,11 +1607,23 @@ def main():
                 "Todas las fuentes fallaron; no se enviará ni se guardará nada."
             )
             return 1
-        # Los resultados se piden después de comprobar las fuentes: si todo
-        # falló no se envía nada, tampoco los resultados.
+        # Los resultados y las tendencias se piden después de comprobar las
+        # fuentes: si todo falló no se envía nada, tampoco estos mensajes.
         texto_resultados = None
         if argumentos.resultados:
-            texto_resultados = texto_resultados_de_ayer()
+            texto_resultados = texto_resultados_de_ayer(mis_seguidos=mis_seguidos)
+        texto_tendencias = None
+        if argumentos.tendencias:
+            texto_tendencias = texto_tendencias_de_hoy()
+        texto_efemeride = None
+        if argumentos.efemeride:
+            texto_efemeride = texto_efemeride_de_hoy()
+        # Mensajes extra, en el orden en que se envían antes del resumen.
+        extras = [
+            (texto_resultados, "resultados"),
+            (texto_tendencias, "tendencias"),
+            (texto_efemeride, "efemeride"),
+        ]
         if argumentos.telegram:
             mensajes = formato_telegram.formatear_radar(
                 radar,
@@ -1463,7 +1631,8 @@ def main():
                 hace_cuanto,
                 argumentos.imagenes,
             )
-            anadir_mensaje_resultados(mensajes, texto_resultados)
+            for texto_extra, categoria_extra in extras:
+                anadir_mensaje_resultados(mensajes, texto_extra, categoria_extra)
             resultados = telegram_envio.enviar_mensajes(
                 mensajes, credenciales
             )
@@ -1485,7 +1654,8 @@ def main():
                 hace_cuanto,
                 argumentos.imagenes,
             )
-            anadir_mensaje_resultados(mensajes, texto_resultados)
+            for texto_extra, categoria_extra in extras:
+                anadir_mensaje_resultados(mensajes, texto_extra, categoria_extra)
             for numero, mensaje in enumerate(mensajes, start=1):
                 tipo = mensaje.get("tipo", "texto")
                 if tipo == "foto":
@@ -1512,9 +1682,13 @@ def main():
         else:
             mostrar_radar(radar, argumentos.descripcion)
             mostrar_dormidas(radar)
-            if texto_resultados:
-                print()
-                print(resultados_futbol.texto_plano(texto_resultados))
+            for texto_extra, _categoria in extras:
+                if texto_extra:
+                    print()
+                    print(resultados_futbol.texto_plano(texto_extra))
+        # La porra va al final: sus encuestas son mensajes aparte.
+        if argumentos.porra:
+            porra_guardada = ejecutar_porra(argumentos, credenciales)
     except Exception as error:
         print(f"Error inesperado durante el radar: {error}")
         return 1
@@ -1555,6 +1729,9 @@ def main():
     if argumentos.telegram and _hay_fallos_obligatorios(resultados):
         return 1
     if not guardado_correcto:
+        return 1
+    if not porra_guardada:
+        print("El estado de la porra no se pudo guardar; la ejecución se marcará como fallida.")
         return 1
     return 0
 

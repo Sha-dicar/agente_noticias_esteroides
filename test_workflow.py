@@ -13,6 +13,18 @@ RUTA = (
 
 CONDICION_ACTIVA = 'if [ "$VAR_PRODUCCION_ACTIVA" = "true" ]; then'
 
+# Argumentos con los que terminan los comandos del radar. Cada mensaje extra
+# añade su variable (vacía cuando no toca) y va sin comillas para que, vacía,
+# no se pase ningún argumento.
+VARIABLES_EXTRA = (
+    "$RADAR_RESULTADOS",
+    "$RADAR_TENDENCIAS",
+    "$RADAR_EFEMERIDE",
+)
+# Sin historial no se pasa la porra: no habría dónde guardar sus encuestas.
+FINAL_SIN_PORRA = "$RADAR_LIMITES " + " ".join(VARIABLES_EXTRA)
+FINAL_COMANDO = FINAL_SIN_PORRA + " $RADAR_PORRA"
+
 
 class TestWorkflow(unittest.TestCase):
     @classmethod
@@ -137,10 +149,10 @@ class TestWorkflow(unittest.TestCase):
 
         self.assertEqual(len(comandos), 1)
         self.assertTrue(
-            comandos[0].rstrip().endswith("$RADAR_LIMITES $RADAR_RESULTADOS")
+            comandos[0].rstrip().endswith(FINAL_COMANDO)
         )
-        self.assertNotIn('"$RADAR_LIMITES"', comandos[0])
-        self.assertNotIn('"$RADAR_RESULTADOS"', comandos[0])
+        for variable in ("$RADAR_LIMITES", "$RADAR_PORRA") + VARIABLES_EXTRA:
+            self.assertNotIn(f'"{variable}"', comandos[0])
         self.assertIn("--sin-historial", comandos[0])
         self.assertIn("--no-guardar", comandos[0])
 
@@ -166,10 +178,10 @@ class TestWorkflow(unittest.TestCase):
 
         self.assertEqual(len(comandos), 1)
         self.assertTrue(
-            comandos[0].rstrip().endswith("$RADAR_LIMITES $RADAR_RESULTADOS")
+            comandos[0].rstrip().endswith(FINAL_COMANDO)
         )
-        self.assertNotIn('"$RADAR_LIMITES"', comandos[0])
-        self.assertNotIn('"$RADAR_RESULTADOS"', comandos[0])
+        for variable in ("$RADAR_LIMITES", "$RADAR_PORRA") + VARIABLES_EXTRA:
+            self.assertNotIn(f'"{variable}"', comandos[0])
 
     def test_produccion_sin_historial_usa_comando_exacto(self):
         envio = self._bloque("Envío real")
@@ -188,7 +200,7 @@ class TestWorkflow(unittest.TestCase):
                 linea.strip()
                 == (
                     "python -u noticias.py --telegram --sin-historial "
-                    "--no-guardar $RADAR_LIMITES $RADAR_RESULTADOS"
+                    "--no-guardar " + FINAL_SIN_PORRA
                 )
                 for linea in envio.splitlines()
             )
@@ -200,6 +212,7 @@ class TestWorkflow(unittest.TestCase):
         self.assertIn(
             "python -u noticias.py --telegram --historial "
             '"$GITHUB_WORKSPACE/historial-repo/datos/historial.json" '
+            '--porra-archivo "$GITHUB_WORKSPACE/historial-repo/datos/porra.json" '
             "$RADAR_LIMITES",
             envio,
         )
@@ -308,15 +321,57 @@ class TestWorkflow(unittest.TestCase):
         self.assertIn("type: choice", bloque)
         self.assertIn("          - si", bloque)
 
+    def _condicion_previa(self, linea_buscada):
+        """Devuelve la línea anterior a `linea_buscada` en el tramo programado."""
+        lineas = [linea.strip() for linea in self._tramo_schedule().splitlines()]
+        self.assertEqual(lineas.count(linea_buscada), 1)
+        return lineas[lineas.index(linea_buscada) - 1]
+
     def test_resultados_solo_en_la_ejecucion_de_la_manana(self):
         tramo = self._tramo_schedule()
 
         self.assertIn("resultados=no", tramo)
-        self.assertIn('if [ "$EVENTO_CRON" = "17 7 * * *" ]; then', tramo)
-        self.assertIn("resultados=si", tramo)
-        # Las otras dos horas no se nombran: se quedan en "no".
+        self.assertEqual(
+            self._condicion_previa("resultados=si"),
+            'if [ "$EVENTO_CRON" = "17 7 * * *" ]; then',
+        )
+        # La de las 15:17 no se nombra: se queda sin resultados ni tendencias.
         self.assertNotIn("17 15", tramo)
-        self.assertNotIn("17 23", tramo)
+
+    def test_tendencias_solo_en_la_ejecucion_de_la_noche(self):
+        tramo = self._tramo_schedule()
+
+        self.assertIn("tendencias=no", tramo)
+        self.assertEqual(
+            self._condicion_previa("tendencias=si"),
+            'if [ "$EVENTO_CRON" = "17 23 * * *" ]; then',
+        )
+
+    def test_input_tendencias_manual_por_defecto_no(self):
+        inicio = self.texto.index("      tendencias:\n")
+        bloque = self.texto[inicio:self.texto.index("\n\npermissions:")]
+
+        self.assertIn("default: no", bloque)
+        self.assertIn("type: choice", bloque)
+        self.assertIn("          - si", bloque)
+
+    def test_tendencias_manual_y_salida(self):
+        modo = self._bloque("Determinar modo")
+
+        self.assertIn("INPUT_TENDENCIAS: ${{ inputs.tendencias }}", modo)
+        self.assertIn('tendencias="$INPUT_TENDENCIAS"', modo)
+        self.assertIn(
+            'echo "tendencias=$tendencias" >> "$GITHUB_OUTPUT"', modo
+        )
+
+    def test_simulacion_y_envio_reciben_el_argumento_de_tendencias(self):
+        expresion = (
+            "RADAR_TENDENCIAS: ${{ steps.modo.outputs.tendencias == 'si' "
+            "&& '--tendencias' || '' }}"
+        )
+        for nombre in ("Simulación", "Envío real"):
+            with self.subTest(paso=nombre):
+                self.assertIn(expresion, self._bloque(nombre))
 
     def test_resultados_manual_y_salida(self):
         modo = self._bloque("Determinar modo")
@@ -336,6 +391,90 @@ class TestWorkflow(unittest.TestCase):
         for nombre in ("Simulación", "Envío real"):
             with self.subTest(paso=nombre):
                 self.assertIn(expresion, self._bloque(nombre))
+
+
+    def test_efemeride_solo_en_la_ejecucion_de_la_manana(self):
+        tramo = self._tramo_schedule()
+
+        self.assertIn("efemeride=no", tramo)
+        self.assertEqual(
+            self._condicion_previa("efemeride=si"),
+            'if [ "$EVENTO_CRON" = "17 7 * * *" ]; then',
+        )
+
+    def test_input_efemeride_manual_por_defecto_no(self):
+        inicio = self.texto.index("      efemeride:\n")
+        bloque = self.texto[inicio:self.texto.index("\n\npermissions:")]
+
+        self.assertIn("default: no", bloque)
+        self.assertIn("type: choice", bloque)
+        self.assertIn("          - si", bloque)
+
+    def test_efemeride_manual_y_salida(self):
+        modo = self._bloque("Determinar modo")
+
+        self.assertIn("INPUT_EFEMERIDE: ${{ inputs.efemeride }}", modo)
+        self.assertIn('efemeride="$INPUT_EFEMERIDE"', modo)
+        self.assertIn(
+            'echo "efemeride=$efemeride" >> "$GITHUB_OUTPUT"', modo
+        )
+
+    def test_simulacion_y_envio_reciben_el_argumento_de_efemeride(self):
+        expresion = (
+            "RADAR_EFEMERIDE: ${{ steps.modo.outputs.efemeride == 'si' "
+            "&& '--efemeride' || '' }}"
+        )
+        for nombre in ("Simulación", "Envío real"):
+            with self.subTest(paso=nombre):
+                self.assertIn(expresion, self._bloque(nombre))
+
+
+    def test_porra_solo_en_la_ejecucion_de_la_manana(self):
+        tramo = self._tramo_schedule()
+
+        self.assertIn("porra=no", tramo)
+        self.assertEqual(
+            self._condicion_previa("porra=si"),
+            'if [ "$EVENTO_CRON" = "17 7 * * *" ]; then',
+        )
+
+    def test_input_porra_manual_por_defecto_no(self):
+        inicio = self.texto.index("      porra:\n")
+        bloque = self.texto[inicio:self.texto.index("\n\npermissions:")]
+
+        self.assertIn("default: no", bloque)
+        self.assertIn("          - si", bloque)
+
+    def test_porra_manual_y_salida(self):
+        modo = self._bloque("Determinar modo")
+
+        self.assertIn("INPUT_PORRA: ${{ inputs.porra }}", modo)
+        self.assertIn('porra="$INPUT_PORRA"', modo)
+        self.assertIn('echo "porra=$porra" >> "$GITHUB_OUTPUT"', modo)
+
+    def test_simulacion_y_envio_reciben_el_argumento_de_porra(self):
+        expresion = (
+            "RADAR_PORRA: ${{ steps.modo.outputs.porra == 'si' "
+            "&& '--porra' || '' }}"
+        )
+        for nombre in ("Simulación", "Envío real"):
+            with self.subTest(paso=nombre):
+                self.assertIn(expresion, self._bloque(nombre))
+
+    def test_sin_historial_no_se_abre_la_porra(self):
+        envio = self._bloque("Envío real")
+        sin_historial = [
+            linea for linea in envio.splitlines() if "--sin-historial" in linea
+        ]
+
+        self.assertEqual(len(sin_historial), 1)
+        self.assertNotIn("$RADAR_PORRA", sin_historial[0])
+
+    def test_el_estado_de_la_porra_se_guarda_en_la_rama(self):
+        guardar = self._bloque("Guardar historial en la rama")
+
+        self.assertIn("if [ -f datos/porra.json ]; then", guardar)
+        self.assertIn("git add -f datos/porra.json", guardar)
 
 
 if __name__ == "__main__":

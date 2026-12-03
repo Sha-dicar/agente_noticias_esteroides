@@ -34,6 +34,30 @@ on:
         options:
           - no
           - si
+      tendencias:
+        description: 'añadir las tendencias de búsqueda en España'
+        required: true
+        default: no
+        type: choice
+        options:
+          - no
+          - si
+      efemeride:
+        description: 'añadir la efeméride del día (tal día como hoy)'
+        required: true
+        default: no
+        type: choice
+        options:
+          - no
+          - si
+      porra:
+        description: 'porra: cerrar encuestas y abrir las de hoy (solo con historial)'
+        required: true
+        default: no
+        type: choice
+        options:
+          - no
+          - si
 
 permissions:
   contents: write
@@ -63,6 +87,9 @@ jobs:
           INPUT_HISTORIAL: ${{ inputs.historial }}
           VAR_PRODUCCION_ACTIVA: ${{ vars.RADAR_PRODUCCION_ACTIVA }}
           INPUT_RESULTADOS: ${{ inputs.resultados }}
+          INPUT_TENDENCIAS: ${{ inputs.tendencias }}
+          INPUT_EFEMERIDE: ${{ inputs.efemeride }}
+          INPUT_PORRA: ${{ inputs.porra }}
           # Expresión cron de la ejecución programada (vacía en las manuales).
           EVENTO_CRON: ${{ github.event.schedule }}
         run: |
@@ -79,17 +106,41 @@ jobs:
             if [ "$EVENTO_CRON" = "17 7 * * *" ]; then
               resultados=si
             fi
+            # Las tendencias solo van en la de la noche: resumen del día.
+            tendencias=no
+            if [ "$EVENTO_CRON" = "17 23 * * *" ]; then
+              tendencias=si
+            fi
+            # La efeméride, una vez al día, en la de la mañana.
+            efemeride=no
+            if [ "$EVENTO_CRON" = "17 7 * * *" ]; then
+              efemeride=si
+            fi
+            # La porra también por la mañana: antes de los partidos del día.
+            porra=no
+            if [ "$EVENTO_CRON" = "17 7 * * *" ]; then
+              porra=si
+            fi
           else
             modo="$INPUT_MODO"
             historial="$INPUT_HISTORIAL"
             resultados="$INPUT_RESULTADOS"
+            tendencias="$INPUT_TENDENCIAS"
+            efemeride="$INPUT_EFEMERIDE"
+            porra="$INPUT_PORRA"
           fi
           echo "modo=$modo" >> "$GITHUB_OUTPUT"
           echo "historial=$historial" >> "$GITHUB_OUTPUT"
           echo "resultados=$resultados" >> "$GITHUB_OUTPUT"
+          echo "tendencias=$tendencias" >> "$GITHUB_OUTPUT"
+          echo "efemeride=$efemeride" >> "$GITHUB_OUTPUT"
+          echo "porra=$porra" >> "$GITHUB_OUTPUT"
           echo "Modo: $modo"
           echo "Historial: $historial"
           echo "Resultados: $resultados"
+          echo "Tendencias: $tendencias"
+          echo "Efeméride: $efemeride"
+          echo "Porra: $porra"
 
       - name: Programación desactivada
         if: steps.modo.outputs.modo == 'desactivado'
@@ -159,7 +210,10 @@ jobs:
           # "--resultados" o vacío; sin comillas en el comando para que, vacío,
           # no se pase ningún argumento.
           RADAR_RESULTADOS: ${{ steps.modo.outputs.resultados == 'si' && '--resultados' || '' }}
-        run: python -u noticias.py --telegram-simular --sin-historial --no-guardar $RADAR_LIMITES $RADAR_RESULTADOS
+          RADAR_TENDENCIAS: ${{ steps.modo.outputs.tendencias == 'si' && '--tendencias' || '' }}
+          RADAR_EFEMERIDE: ${{ steps.modo.outputs.efemeride == 'si' && '--efemeride' || '' }}
+          RADAR_PORRA: ${{ steps.modo.outputs.porra == 'si' && '--porra' || '' }}
+        run: python -u noticias.py --telegram-simular --sin-historial --no-guardar $RADAR_LIMITES $RADAR_RESULTADOS $RADAR_TENDENCIAS $RADAR_EFEMERIDE $RADAR_PORRA
 
       - name: Envío real
         id: radar
@@ -169,6 +223,9 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           RADAR_RESULTADOS: ${{ steps.modo.outputs.resultados == 'si' && '--resultados' || '' }}
+          RADAR_TENDENCIAS: ${{ steps.modo.outputs.tendencias == 'si' && '--tendencias' || '' }}
+          RADAR_EFEMERIDE: ${{ steps.modo.outputs.efemeride == 'si' && '--efemeride' || '' }}
+          RADAR_PORRA: ${{ steps.modo.outputs.porra == 'si' && '--porra' || '' }}
         run: |
           set +e
           if [ -z "${TELEGRAM_BOT_TOKEN:-}" ] || [ -z "${TELEGRAM_CHAT_ID:-}" ]; then
@@ -177,9 +234,11 @@ jobs:
             exit 0
           fi
           if [ "${{ steps.modo.outputs.historial }}" = "si" ]; then
-            python -u noticias.py --telegram --historial "$GITHUB_WORKSPACE/historial-repo/datos/historial.json" $RADAR_LIMITES $RADAR_RESULTADOS
+            python -u noticias.py --telegram --historial "$GITHUB_WORKSPACE/historial-repo/datos/historial.json" --porra-archivo "$GITHUB_WORKSPACE/historial-repo/datos/porra.json" $RADAR_LIMITES $RADAR_RESULTADOS $RADAR_TENDENCIAS $RADAR_EFEMERIDE $RADAR_PORRA
           else
-            python -u noticias.py --telegram --sin-historial --no-guardar $RADAR_LIMITES $RADAR_RESULTADOS
+            # Sin historial no hay dónde guardar la porra: no se abren encuestas
+            # que luego no se podrían cerrar.
+            python -u noticias.py --telegram --sin-historial --no-guardar $RADAR_LIMITES $RADAR_RESULTADOS $RADAR_TENDENCIAS $RADAR_EFEMERIDE
           fi
           codigo=$?
           echo "codigo=$codigo" >> "$GITHUB_OUTPUT"
@@ -195,6 +254,10 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -f datos/historial.json
+          # Estado de la porra (encuestas abiertas y acumulado), si existe.
+          if [ -f datos/porra.json ]; then
+            git add -f datos/porra.json
+          fi
 
           if git diff --cached --quiet; then
             echo "Sin cambios en el historial."

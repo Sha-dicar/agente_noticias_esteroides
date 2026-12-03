@@ -94,12 +94,26 @@ def _equipo(competidores, lado):
     return None
 
 
+def _marcador(competidor):
+    """Goles de un equipo como texto.
+
+    El marcador del día trae "2"; el calendario de un equipo (el de la
+    selección) trae {"value": 2.0, "displayValue": "2"}.
+    """
+    goles = competidor.get("score", "")
+    if isinstance(goles, dict):
+        goles = goles.get("displayValue", "")
+    return str(goles)
+
+
 def extraer_partidos(datos):
     """Convierte la respuesta de ESPN en una lista de partidos sencillos.
 
     Cada partido es un diccionario con id, fecha (datetime UTC), local,
     visitante, goles_local, goles_visitante y terminado. Los eventos con un
-    formato inesperado se ignoran en vez de romper el radar.
+    formato inesperado se ignoran en vez de romper el radar. Sirve para el
+    marcador del día y para el calendario de un equipo, que guarda el estado
+    dentro de la competición en lugar de en el evento.
     """
     partidos = []
     eventos = datos.get("events") if isinstance(datos, dict) else None
@@ -111,14 +125,14 @@ def extraer_partidos(datos):
             competicion = evento["competitions"][0]
             local = _equipo(competicion["competitors"], "home")
             visitante = _equipo(competicion["competitors"], "away")
-            estado = evento["status"]["type"]
+            estado = (evento.get("status") or competicion["status"])["type"]
             partido = {
                 "id": str(evento["id"]),
                 "fecha": _fecha_utc(evento.get("date")),
                 "local": local["team"]["displayName"],
                 "visitante": visitante["team"]["displayName"],
-                "goles_local": str(local.get("score", "")),
-                "goles_visitante": str(visitante.get("score", "")),
+                "goles_local": _marcador(local),
+                "goles_visitante": _marcador(visitante),
                 "terminado": estado.get("completed") is True,
             }
         except (KeyError, IndexError, TypeError):
@@ -177,13 +191,49 @@ def resultados_del_dia(dia, descargar=descargar_json):
     return bloques, avisos
 
 
+# Calendario de la selección española de fútbol en ESPN (164 es su id). Trae
+# los partidos de todas las competiciones: Nations League, amistosos, etc.
+URL_SELECCION = (
+    "https://site.api.espn.com/apis/site/v2/sports/soccer/all/teams/164/"
+    "schedule?lang=es&region=es"
+)
+
+
+def resultado_seleccion(dia, descargar=descargar_json):
+    """Devuelve (bloque, aviso) con el partido de España de `dia`.
+
+    `bloque` es ("Selección española", partidos) o None si España no jugó.
+    """
+    datos, error = descargar(URL_SELECCION)
+    if error:
+        return None, f"Resultados de la selección: {error}"
+    del_dia = terminados_del_dia(extraer_partidos(datos), dia)
+    if not del_dia:
+        return None, None
+    return ("Selección española", del_dia), None
+
+
 def _dia_legible(dia):
     return f"{dia.day} {MESES[dia.month - 1]}"
 
 
-def formatear_resultados(dia, bloques):
-    """Devuelve el texto HTML del mensaje, o None si no hubo partidos."""
-    if not bloques:
+def linea_partido(partido):
+    """"Local 2-1 Visitante" con los nombres escapados para HTML."""
+    local = html.escape(partido["local"], quote=False)
+    visitante = html.escape(partido["visitante"], quote=False)
+    marcador = f"{partido['goles_local']}-{partido['goles_visitante']}"
+    return f"{local} {html.escape(marcador)} {visitante}"
+
+
+def formatear_resultados(dia, bloques, extras=()):
+    """Devuelve el texto HTML del mensaje, o None si no hubo nada que contar.
+
+    `bloques` son (competición, partidos) de fútbol. `extras` son
+    (título, líneas HTML ya escapadas) de otros deportes, como el baloncesto,
+    y van detrás.
+    """
+    extras = [(titulo, lineas) for titulo, lineas in extras if lineas]
+    if not bloques and not extras:
         return None
 
     lineas = [f"<b>Resultados del {_dia_legible(dia)}</b>"]
@@ -191,10 +241,11 @@ def formatear_resultados(dia, bloques):
         lineas.append("")
         lineas.append(f"<b>{html.escape(nombre, quote=False)}</b>")
         for partido in partidos:
-            local = html.escape(partido["local"], quote=False)
-            visitante = html.escape(partido["visitante"], quote=False)
-            marcador = f"{partido['goles_local']}-{partido['goles_visitante']}"
-            lineas.append(f"{local} {html.escape(marcador)} {visitante}")
+            lineas.append(linea_partido(partido))
+    for titulo, lineas_extra in extras:
+        lineas.append("")
+        lineas.append(f"<b>{html.escape(titulo, quote=False)}</b>")
+        lineas.extend(lineas_extra)
     return "\n".join(lineas)
 
 

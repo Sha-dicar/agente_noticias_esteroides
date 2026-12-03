@@ -1,4 +1,16 @@
 {
+  "seguidos": {
+    "jugadores": [
+      {"nombre": "Luka Dončić", "buscar": ["Doncic"]},
+      {"nombre": "Stephen Curry", "buscar": ["Curry"]},
+      {"nombre": "LeBron James", "buscar": ["LeBron"]},
+      {"nombre": "Santi Aldama", "buscar": ["Aldama"]},
+      {"nombre": "Hugo González"}
+    ],
+    "equipos": [
+      {"nombre": "Golden State Warriors", "buscar": ["Warriors"]}
+    ]
+  },
   "categorias": {
     "datos": {
       "titulo": "Datos y Power BI",
@@ -67,13 +79,20 @@
     },
     "baloncesto": {
       "titulo": "Baloncesto",
-      "temas": ["Real Madrid baloncesto", "Euroliga", "Liga Endesa", "NBA"],
+      "temas": ["Real Madrid baloncesto", "Euroliga", "Liga Endesa"],
       "max": 2,
       "temas_max": 1,
       "fuentes": [
         {"nombre": "NBAmaniacs", "url": "https://www.nbamaniacs.com/feed/", "idioma": "es", "tipo": "actualidad", "excluir": ["/previas/"]},
         {"nombre": "Gigantes del Basket", "url": "https://www.gigantes.com/feed/", "idioma": "es", "tipo": "actualidad", "max": 2, "excluir": ["/wnba/"]}
       ]
+    },
+    "nba": {
+      "titulo": "NBA: tus jugadores",
+      "temas": ["Luka Doncic", "Stephen Curry", "LeBron James", "Golden State Warriors", "españoles en la NBA"],
+      "temas_max": 3,
+      "temas_orden": "fecha",
+      "fuentes": []
     },
     "videojuegos": {
       "titulo": "Videojuegos (industria)",
@@ -84,6 +103,17 @@
         {"nombre": "3DJuegos", "url": "https://www.3djuegos.com/feedburner.xml", "idioma": "es", "tipo": "actualidad", "excluir": ["/tv-series/", "/manga-anime/", "/3djuegos-trivia/"]},
         {"nombre": "Vida Extra", "url": "https://www.vidaextra.com/feedburner.xml", "idioma": "es", "tipo": "actualidad", "excluir": ["/cine/", "/series/", "/guias-y-trucos/"]},
         {"nombre": "HobbyConsolas", "url": "https://www.hobbyconsolas.com/rss", "idioma": "es", "tipo": "actualidad", "excluir": ["/hobbycine/", "/recomendados/", "/branded/"]}
+      ]
+    },
+    "sorpresa": {
+      "titulo": "Sorpresa",
+      "max": 2,
+      "fuentes": [
+        {"nombre": "Microsiervos", "url": "https://www.microsiervos.com/index.xml", "idioma": "es", "tipo": "actualidad"},
+        {"nombre": "La Brújula Verde", "url": "https://www.labrujulaverde.com/feed", "idioma": "es", "tipo": "actualidad"},
+        {"nombre": "El País Ciencia", "url": "https://feeds.elpais.com/mrss-s/pages/ep/site/elpais.com/section/ciencia/portada", "idioma": "es", "tipo": "actualidad"},
+        {"nombre": "Quanta Magazine", "url": "https://www.quantamagazine.org/feed/", "idioma": "en", "tipo": "analisis"},
+        {"nombre": "NASA", "url": "https://www.nasa.gov/feed/", "idioma": "en", "tipo": "novedades"}
       ]
     }
   }

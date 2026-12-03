@@ -33,7 +33,7 @@ class TestConfig(unittest.TestCase):
     def test_total_y_urls_unicas(self):
         urls = [fuente["url"] for _, fuente in self.fuentes]
 
-        self.assertEqual(len(urls), 48)
+        self.assertEqual(len(urls), 53)
         self.assertEqual(len(urls), len(set(urls)))
 
     def test_cinco_dias_economia(self):
@@ -142,13 +142,47 @@ class TestConfig(unittest.TestCase):
 
     def test_baloncesto_limita_los_extras_de_temas_a_uno(self):
         self.assertEqual(self.categorias["baloncesto"]["temas_max"], 1)
-        # Solo baloncesto define "temas_max"; el resto usa el valor por defecto.
+        # Solo baloncesto y nba definen "temas_max"; el resto usa el valor por
+        # defecto.
         otras = [
             categoria_id
             for categoria_id, categoria in self.categorias.items()
             if "temas_max" in categoria
         ]
-        self.assertEqual(otras, ["baloncesto"])
+        self.assertEqual(otras, ["baloncesto", "nba"])
+
+    def test_baloncesto_ya_no_busca_la_nba_generica(self):
+        self.assertEqual(
+            self.categorias["baloncesto"]["temas"],
+            ["Real Madrid baloncesto", "Euroliga", "Liga Endesa"],
+        )
+
+    def test_categoria_nba_personalizada(self):
+        # Solo temas de Google News (sin feeds directos), justo después de
+        # baloncesto: con la regla de misma historia entre categorías, una
+        # noticia que ya salió en baloncesto no se repite aquí.
+        categoria = self.categorias["nba"]
+        orden = list(self.categorias)
+
+        self.assertEqual(orden.index("nba"), orden.index("baloncesto") + 1)
+        self.assertEqual(categoria["titulo"], "NBA: tus jugadores")
+        self.assertEqual(categoria["fuentes"], [])
+        self.assertEqual(categoria["temas_max"], 3)
+        self.assertEqual(categoria["temas_orden"], "fecha")
+        self.assertIn("Luka Doncic", categoria["temas"])
+        self.assertIn("españoles en la NBA", categoria["temas"])
+
+    def test_seguidos_validos(self):
+        import seguidos
+
+        lista, problema = seguidos.validar_seguidos(self.datos)
+
+        self.assertIsNone(problema)
+        self.assertIn("Luka Dončić", [s["nombre"] for s in lista])
+        self.assertIn(
+            "Golden State Warriors",
+            [s["nombre"] for s in seguidos.nombres_de_tipo(lista, "equipo")],
+        )
 
     def test_opencode_tiene_max_uno(self):
         fuente = self.por_url[
@@ -261,10 +295,41 @@ class TestConfig(unittest.TestCase):
             with self.subTest(url=url):
                 self.assertEqual(self.por_url[url].get("excluir"), excluir)
 
-    def test_videojuegos_va_la_ultima(self):
-        # Al ser la última, la regla de misma historia entre categorías no le
-        # quita noticias a las categorías anteriores.
-        self.assertEqual(list(self.categorias)[-1], "videojuegos")
+    def test_videojuegos_va_la_penultima_y_sorpresa_la_ultima(self):
+        # Las categorías del final pierden ante las anteriores con la regla de
+        # misma historia entre categorías. Sorpresa va la última para que una
+        # noticia de ciencia que ya salió en otra categoría no se repita en ella.
+        self.assertEqual(list(self.categorias)[-2:], ["videojuegos", "sorpresa"])
+
+    def test_categoria_sorpresa(self):
+        categoria = self.categorias["sorpresa"]
+
+        self.assertEqual(categoria["titulo"], "Sorpresa")
+        # Dos noticias por envío, sin temas de Google News: la sorpresa la
+        # ponen sus fuentes, que están fuera de las demás categorías.
+        self.assertEqual(categoria["max"], 2)
+        self.assertNotIn("temas", categoria)
+        self.assertNotIn("temas_max", categoria)
+        self.assertEqual(
+            [fuente["nombre"] for fuente in categoria["fuentes"]],
+            [
+                "Microsiervos",
+                "La Brújula Verde",
+                "El País Ciencia",
+                "Quanta Magazine",
+                "NASA",
+            ],
+        )
+
+    def test_las_fuentes_de_sorpresa_estan_en_candidatos(self):
+        # Todo feed nuevo se prueba antes con comprobar_feeds.py.
+        candidatos = RUTA.with_name("feeds_candidatos.txt").read_text(
+            encoding="utf-8"
+        )
+
+        for fuente in self.categorias["sorpresa"]["fuentes"]:
+            with self.subTest(fuente=fuente["nombre"]):
+                self.assertIn(f"sorpresa|{fuente['nombre']}|{fuente['url']}", candidatos)
 
     def test_las_fuentes_de_videojuegos_estan_en_candidatos(self):
         candidatos = RUTA.with_name("feeds_candidatos.txt").read_text(

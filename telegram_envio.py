@@ -319,6 +319,38 @@ def enviar_foto(foto, caption, credenciales, timeout=15, silencioso=False):
     return _peticion("sendPhoto", datos, credenciales, timeout)
 
 
+def enviar_encuesta(pregunta, opciones, credenciales, timeout=15, silencioso=True):
+    """Envía una encuesta (la de la porra) y devuelve el mensaje de Telegram.
+
+    Telegram limita la pregunta a 300 caracteres y cada opción a 100. Por
+    defecto va en silencio para no hacer sonar el móvil una vez por partido.
+    """
+    if not isinstance(pregunta, str) or not 1 <= len(pregunta) <= 300:
+        raise ErrorTelegram("La pregunta de la encuesta debe tener 1-300 caracteres.")
+    if len(opciones) < 2 or any(
+        not isinstance(opcion, str) or not 1 <= len(opcion) <= 100
+        for opcion in opciones
+    ):
+        raise ErrorTelegram(
+            "La encuesta necesita al menos 2 opciones de 1-100 caracteres."
+        )
+    datos = {
+        "question": pregunta,
+        "options": [{"text": opcion} for opcion in opciones],
+        "disable_notification": bool(silencioso),
+    }
+    return _peticion("sendPoll", datos, credenciales, timeout)
+
+
+def cerrar_encuesta(message_id, credenciales, timeout=15):
+    """Cierra una encuesta enviada por el bot y devuelve sus resultados.
+
+    Telegram devuelve la encuesta con cuántos votos tiene cada opción
+    ("voter_count"); así se sabe qué votó el usuario sin leer sus mensajes.
+    """
+    return _peticion("stopPoll", {"message_id": message_id}, credenciales, timeout)
+
+
 def _resultado(mensaje, ok, error, metodo):
     """Construye el resultado homogéneo de un mensaje."""
     return {

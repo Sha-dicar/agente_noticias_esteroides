@@ -95,6 +95,10 @@ def _cabecera_noticia(noticia, numero, hace_cuanto):
     if enlace:
         titulo = f'<a href="{html.escape(enlace, quote=True)}">{titulo}</a>'
 
+    # Noticias que mencionan a un jugador o equipo seguido (seguidos.py).
+    if noticia.get("seguido"):
+        titulo = f"⭐ {titulo}"
+
     if numero is not None:
         titulo = f"{numero}. {titulo}"
 

@@ -34,6 +34,11 @@ Proyecto de aprendizaje en Python 3.12 (Windows, PowerShell). El usuario es prin
 - `fuentes.py`: descarga y normalización de feeds.
 - `descripciones.py`, `filtros.py` y `presentacion.py`: limpieza de descripciones, filtros de contenido y salida por terminal del radar.
 - `resultados.py`: resultados de fútbol del día anterior (`--resultados`).
+- `tendencias.py`: búsquedas en tendencia en España de Google Trends (`--tendencias`).
+- `efemerides.py`: efeméride de deporte o tecnología de la Wikipedia (`--efemeride`).
+- `baloncesto.py`: Real Madrid en la Euroliga y noche NBA de los seguidos (dentro de `--resultados`).
+- `seguidos.py`: jugadores y equipos seguidos de `config.json` (etiqueta ⭐).
+- `porra.py`: encuestas de la porra en Telegram (`--porra`; estado en `datos/porra.json`).
 - `formato_telegram.py`, `telegram_texto.py` y `telegram_envio.py`: mensajes y envío por Telegram.
 - `historial.py`: historial local (carpeta `datos/`, ignorada por Git).
 - `config.json`: categorías, temas y fuentes. `comprobar_feeds.py` y `feeds_candidatos.txt`: diagnóstico.

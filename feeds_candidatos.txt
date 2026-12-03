@@ -50,3 +50,8 @@ videojuegos|3DJuegos|https://www.3djuegos.com/feedburner.xml
 videojuegos|Vida Extra|https://www.vidaextra.com/feedburner.xml
 videojuegos|HobbyConsolas|https://www.hobbyconsolas.com/rss
 futbol|El Mundo futbol|https://e00-elmundo.uecdn.es/elmundodeporte/rss/futbol.xml
+sorpresa|Microsiervos|https://www.microsiervos.com/index.xml
+sorpresa|La Brújula Verde|https://www.labrujulaverde.com/feed
+sorpresa|El País Ciencia|https://feeds.elpais.com/mrss-s/pages/ep/site/elpais.com/section/ciencia/portada
+sorpresa|Quanta Magazine|https://www.quantamagazine.org/feed/
+sorpresa|NASA|https://www.nasa.gov/feed/
