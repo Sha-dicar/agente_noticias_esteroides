@@ -66,28 +66,31 @@ class TestConfig(unittest.TestCase):
             "excluir": ["/wnba/"],
         }
 
-        self.assertEqual(fuentes[1], esperada)
+        self.assertEqual(fuentes[0], esperada)
         self.assertEqual(
             sum(1 for fuente in fuentes if fuente["url"] == esperada["url"]),
             1,
         )
 
-    def test_baloncesto_sustituye_marca_por_nbamaniacs(self):
-        categoria = self.categorias["baloncesto"]
-        fuentes = categoria["fuentes"]
+    def test_baloncesto_y_nbamaniacs_en_nba(self):
+        baloncesto = self.categorias["baloncesto"]
+        nba = self.categorias["nba"]
         esperada = {
             "nombre": "NBAmaniacs",
             "url": "https://www.nbamaniacs.com/feed/",
             "idioma": "es",
             "tipo": "actualidad",
+            "max": 2,
             "excluir": ["/previas/"],
         }
 
-        self.assertEqual(categoria["max"], 2)
+        self.assertEqual(baloncesto["max"], 2)
         self.assertEqual(
-            [fuente["nombre"] for fuente in fuentes],
-            ["NBAmaniacs", "Gigantes del Basket"],
+            [fuente["nombre"] for fuente in baloncesto["fuentes"]],
+            ["Gigantes del Basket"],
         )
+        self.assertEqual(baloncesto["temas_excluir"], ["acb.com"])
+        self.assertEqual([fuente["nombre"] for fuente in nba["fuentes"]], ["NBAmaniacs"])
         self.assertEqual(self.por_url[esperada["url"]], esperada)
         self.assertNotIn(
             "https://e00-marca.uecdn.es/rss/baloncesto.xml", self.por_url
@@ -95,6 +98,16 @@ class TestConfig(unittest.TestCase):
 
     def test_exclusiones_indicadas_por_url(self):
         esperadas = {
+            "https://e00-elmundo.uecdn.es/elmundodeporte/rss/futbol.xml": [
+                "/directo/",
+                "en directo",
+                "minuto a minuto",
+            ],
+            "https://e00-marca.uecdn.es/rss/futbol/real-madrid.xml": [
+                "/directo/",
+                "en directo",
+                "minuto a minuto",
+            ],
             "https://www.skysports.com/rss/11095": [
                 "/live/",
                 "/live-blog/",
@@ -116,6 +129,14 @@ class TestConfig(unittest.TestCase):
 
         for url, excluir in esperadas.items():
             self.assertEqual(self.por_url[url]["excluir"], excluir)
+        self.assertEqual(
+            self.categorias["futbol"]["temas_excluir"],
+            ["realmadrid.com", "Real Madrid CF", "LaLiga"],
+        )
+        self.assertEqual(
+            self.por_url["https://powerbi.microsoft.com/es-es/blog/feed/"]["idioma"],
+            "es",
+        )
 
     def test_youtube_excluye_shorts(self):
         youtube = [
@@ -158,15 +179,16 @@ class TestConfig(unittest.TestCase):
         )
 
     def test_categoria_nba_personalizada(self):
-        # Solo temas de Google News (sin feeds directos), justo después de
-        # baloncesto: con la regla de misma historia entre categorías, una
-        # noticia que ya salió en baloncesto no se repite aquí.
+        # Justo después de baloncesto, con NBAmaniacs como feed directo y temas
+        # de Google News de los jugadores seguidos y españoles.
         categoria = self.categorias["nba"]
         orden = list(self.categorias)
 
         self.assertEqual(orden.index("nba"), orden.index("baloncesto") + 1)
         self.assertEqual(categoria["titulo"], "NBA: tus jugadores")
-        self.assertEqual(categoria["fuentes"], [])
+        self.assertEqual(
+            [f["nombre"] for f in categoria["fuentes"]], ["NBAmaniacs"]
+        )
         self.assertEqual(categoria["temas_max"], 3)
         self.assertEqual(categoria["temas_orden"], "fecha")
         self.assertIn("Luka Doncic", categoria["temas"])
@@ -176,9 +198,20 @@ class TestConfig(unittest.TestCase):
         import seguidos
 
         lista, problema = seguidos.validar_seguidos(self.datos)
+        nombres = [s["nombre"] for s in lista]
 
         self.assertIsNone(problema)
-        self.assertIn("Luka Dončić", [s["nombre"] for s in lista])
+        for jugador in (
+            "Luka Dončić",
+            "Stephen Curry",
+            "LeBron James",
+            "Santi Aldama",
+            "Hugo González",
+            "Aday Mara",
+            "Sergio de Larrea",
+            "Baba Miller",
+        ):
+            self.assertIn(jugador, nombres)
         self.assertIn(
             "Golden State Warriors",
             [s["nombre"] for s in seguidos.nombres_de_tipo(lista, "equipo")],
@@ -223,6 +256,8 @@ class TestConfig(unittest.TestCase):
             if "excluir" in fuente or "max" in fuente
         }
         esperadas = {
+            "https://e00-elmundo.uecdn.es/elmundodeporte/rss/futbol.xml",
+            "https://e00-marca.uecdn.es/rss/futbol/real-madrid.xml",
             "https://www.youtube.com/feeds/videos.xml?"
             "channel_id=UCFp1vaKzpfvoGai0vE5VJ0w",
             "https://github.com/anomalyco/opencode/releases.atom",

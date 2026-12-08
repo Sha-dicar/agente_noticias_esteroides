@@ -458,5 +458,113 @@ class TestFuentesQueFallan(unittest.TestCase):
         self.assertEqual(radar["resumen"]["con_error"], 0)
 
 
+class TestConcurrenciaPorHost(unittest.TestCase):
+    def test_hosts_distintos_no_esperan_pausa_entre_si(self):
+        categorias = {
+            "uno": categoria(
+                "Uno",
+                fuente("A", url="https://alpha.example.com/feed"),
+                fuente("B", url="https://beta.example.com/feed"),
+            ),
+            "dos": categoria(
+                "Dos",
+                fuente("C", url="https://gamma.example.com/feed"),
+            ),
+        }
+        respuestas = {
+            "https://alpha.example.com/feed": feed(
+                entrada("Noticia A", "https://alpha.example.com/1", HORA)
+            ),
+            "https://beta.example.com/feed": feed(
+                entrada("Noticia B", "https://beta.example.com/1", 2 * HORA)
+            ),
+            "https://gamma.example.com/feed": feed(
+                entrada("Noticia C", "https://gamma.example.com/1", HORA)
+            ),
+        }
+
+        with mock.patch(
+            "noticias.fuentes.descargar_feed",
+            side_effect=lambda url: respuestas[url],
+        ), mock.patch("noticias.time.time", return_value=AHORA), mock.patch(
+            "noticias.time.sleep"
+        ) as dormir:
+            radar = noticias.construir_radar(categorias, 7, 3, 8, None)
+
+        dormir.assert_not_called()
+        self.assertEqual(titulos(radar, 0), ["Noticia A", "Noticia B"])
+        self.assertEqual(titulos(radar, 1), ["Noticia C"])
+
+    def test_google_news_usa_su_pausa_propia_entre_categorias(self):
+        categorias = {
+            "uno": categoria(
+                "Uno",
+                fuente("A", url="https://alpha.example.com/feed"),
+                temas=["Power BI"],
+            ),
+            "dos": categoria(
+                "Dos",
+                fuente("B", url="https://beta.example.com/feed"),
+                temas=["Python"],
+            ),
+        }
+
+        def descargar(url):
+            if "news.google.com" in url:
+                return feed(
+                    entrada("Tema - Medio", "https://news.google.com/rss/articles/1", HORA)
+                )
+            return feed(entrada("Directa", f"{url}/n", HORA))
+
+        with mock.patch(
+            "noticias.fuentes.descargar_feed", side_effect=descargar
+        ), mock.patch("noticias.time.time", return_value=AHORA), mock.patch(
+            "noticias.time.sleep"
+        ) as dormir:
+            noticias.construir_radar(categorias, 7, 3, 8, None)
+
+        dormir.assert_called_once_with(noticias.PAUSA_GOOGLE_NEWS)
+
+    def test_orden_final_y_deduplicacion_se_conservan_con_respuestas_desordenadas(self):
+        # La categoría "primera" tarda más en responder que "segunda", pero
+        # debe seguir ganando la deduplicación y aparecer primero en avisos.
+        categorias = {
+            "primera": categoria(
+                "Primera",
+                fuente("Lenta", url="https://lenta.example.com/feed"),
+                fuente("Fallo1", url="https://fallo1.example.com/feed"),
+            ),
+            "segunda": categoria(
+                "Segunda",
+                fuente("Rapida", url="https://rapida.example.com/feed"),
+                fuente("Fallo2", url="https://fallo2.example.com/feed"),
+            ),
+        }
+        duplicada = entrada("Misma noticia", "https://example.com/comun", HORA)
+        dormir_real = time.sleep
+
+        def descargar(url):
+            if "lenta.example.com" in url:
+                dormir_real(0.05)
+                return feed(duplicada)
+            if "rapida.example.com" in url:
+                return feed(
+                    duplicada,
+                    entrada("Solo segunda", "https://example.com/2", 2 * HORA),
+                )
+            return (None, "HTTP 500")
+
+        with mock.patch(
+            "noticias.fuentes.descargar_feed", side_effect=descargar
+        ), mock.patch("noticias.time.time", return_value=AHORA):
+            radar = noticias.construir_radar(categorias, 7, 3, 8, None)
+
+        self.assertEqual(titulos(radar, 0), ["Misma noticia"])
+        self.assertEqual(titulos(radar, 1), ["Solo segunda"])
+        self.assertEqual(
+            [a["fuente"] for a in radar["avisos"]], ["Fallo1", "Fallo2"]
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

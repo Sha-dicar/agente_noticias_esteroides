@@ -62,6 +62,12 @@ RE_PASATIEMPOS = re.compile(
     r"|\bsoluci[oó]n(?:es)? (?:para |de )?hoy\b"
 )
 
+# Directos / minuto a minuto: ruido en crónicas deportivas y portadas de bolsa
+# que pierden valor a los minutos de publicarse.
+RE_DIRECTO = re.compile(
+    r"(?i)\ben directo\b|\bminuto a minuto\b|\blive blog\b|^\s*directo\s*[:|]"
+)
+
 # Videojuegos: guías que se publican con forma de noticia. Se miran solo al
 # principio del título. "Cómo" y "Dónde" solo cuentan si les sigue una palabra
 # en minúscula (un verbo: "Cómo conseguir…", "Dónde está…"); con un nombre
@@ -69,9 +75,16 @@ RE_PASATIEMPOS = re.compile(
 # logros, trofeos, coleccionables o secretos: "Todos los anuncios del Indie
 # World" es una noticia. Esta expresión distingue mayúsculas a propósito.
 RE_GUIA_VIDEOJUEGOS = re.compile(
-    r"^\s*[CcDd](?:[oó]mo|[oó]nde)\s+[a-záéíóúüñ]"
+    r"^\s*(?:[Cc][oó]mo|[Dd][oó]nde)\s+[a-záéíóúüñ]"
     r"|(?i:^\s*gu[ií]as?\b|^\s*trucos?\b"
     r"|^\s*tod[oa]s l[oa]s (?:logros|trofeos|coleccionables|secretos)\b)"
+)
+
+# Excepciones de industria en videojuegos: una oferta de compra, adquisición o
+# empleo no es un chollo de tienda.
+RE_OFERTA_INDUSTRIA_VIDEOJUEGOS = re.compile(
+    r"(?i)\bofertas?\s+(?:de\s+)?(?:compra|adquisici[oó]n|empleo|trabajo)\b"
+    r"|\boferta\s+p[uú]blica\b"
 )
 
 # Tiendas: "rebaja" o "descuento" junto a una tienda es un chollo; junto al
@@ -154,16 +167,25 @@ def motivo_descarte_contenido(noticia):
         return "pasatiempo"
 
     # Los quizzes deportivos se detectan solo por el título y la categoría.
-    if categoria in ("futbol", "baloncesto") and RE_QUIZ_DEPORTES.search(
+    if categoria in ("futbol", "baloncesto", "nba") and RE_QUIZ_DEPORTES.search(
         titulo
     ):
         return "quiz"
+
+    # Los directos / minuto a minuto pierden valor en un digest programado.
+    if (
+        categoria in ("futbol", "baloncesto", "nba", "actualidad_finanzas")
+        and RE_DIRECTO.search(titulo)
+    ):
+        return "directo"
 
     # En videojuegos se busca la noticia de la industria: fuera guías y ofertas.
     if categoria == "videojuegos":
         if RE_GUIA_VIDEOJUEGOS.search(titulo):
             return "guia"
-        if RE_OFERTA_VIDEOJUEGOS.search(titulo):
+        if RE_OFERTA_VIDEOJUEGOS.search(
+            titulo
+        ) and not RE_OFERTA_INDUSTRIA_VIDEOJUEGOS.search(titulo):
             return "oferta"
 
     return None

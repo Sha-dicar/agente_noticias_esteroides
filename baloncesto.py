@@ -62,7 +62,7 @@ def extraer_partidos_euroliga(datos):
             partido = {
                 "id": str(juego["gameCode"]),
                 # "2026-12-04T19:45:00Z": el mismo formato que ESPN.
-                "fecha": resultados._fecha_utc(juego["utcDate"]),
+                "fecha": resultados.fecha_utc(juego["utcDate"]),
                 "local": _nombre_club(local),
                 "visitante": _nombre_club(visitante),
                 "goles_local": str(local.get("score", "")),
@@ -103,15 +103,17 @@ def _es_equipo_seguido(nombre_equipo, equipos):
     )
 
 
-def lineas_jugadores(resumen, jugadores):
+def lineas_jugadores(resumen, jugadores, en_juego=False):
     """Líneas de estadísticas de los jugadores seguidos en un partido.
 
     Lee el "boxscore" del resumen de ESPN: por equipo, una tabla con los
     nombres de las columnas ("MIN", "PTS", "REB", "AST"...) y una fila por
     jugador. Se usan los nombres de columna en lugar de posiciones fijas por
-    si ESPN cambia el orden.
+    si ESPN cambia el orden. Con `en_juego=True` añade "(en juego)" para
+    partidos de la Costa Oeste que siguen activos a las 07:17.
     """
     lineas = []
+    sufijo = " (en juego)" if en_juego else ""
     try:
         equipos = resumen["boxscore"]["players"]
     except (KeyError, TypeError):
@@ -136,14 +138,17 @@ def lineas_jugadores(resumen, jugadores):
             nombre_html = html.escape(seguido["nombre"], quote=False)
             siglas_html = html.escape(siglas, quote=False)
             if fila.get("didNotPlay") or not valores:
-                lineas.append(f"{nombre_html} ({siglas_html}): no jugó")
+                estado_txt = (
+                    "sin minutos aún (en juego)" if en_juego else "no jugó"
+                )
+                lineas.append(f"{nombre_html} ({siglas_html}): {estado_txt}")
                 continue
             lineas.append(
                 f"{nombre_html} ({siglas_html}): "
                 f"{html.escape(valores.get('PTS', '?'))} pts, "
                 f"{html.escape(valores.get('REB', '?'))} reb, "
                 f"{html.escape(valores.get('AST', '?'))} ast en "
-                f"{html.escape(valores.get('MIN', '?'))} min"
+                f"{html.escape(valores.get('MIN', '?'))} min{sufijo}"
             )
     return lineas
 
@@ -155,8 +160,9 @@ def noche_nba(dia_eeuu, jugadores, equipos, descargar=resultados.descargar_json,
     Primero los marcadores de los partidos de equipos seguidos y después las
     estadísticas de los jugadores seguidos. ESPN agrupa por fecha de Estados
     Unidos: la noche española del 1 al 2 de diciembre es el 1 de diciembre.
-    Para encontrar a los jugadores hay que abrir el resumen de cada partido
-    terminado (una petición por partido).
+    Incluye tanto partidos terminados como los que siguen en juego a primera
+    hora de la mañana (Costa Oeste), para no perder estadísticas de jugadores
+    seguidos ni de los españoles.
     """
     if not jugadores and not equipos:
         return [], []
@@ -166,24 +172,33 @@ def noche_nba(dia_eeuu, jugadores, equipos, descargar=resultados.descargar_json,
     )
     if error:
         return [], [f"NBA: {error}"]
-    terminados = [p for p in resultados.extraer_partidos(datos) if p["terminado"]]
-
-    lineas = [
-        resultados.linea_partido(partido)
-        for partido in terminados
-        if _es_equipo_seguido(partido["local"], equipos)
-        or _es_equipo_seguido(partido["visitante"], equipos)
+    activos = [
+        p
+        for p in resultados.extraer_partidos(datos)
+        if p["terminado"] or p.get("en_juego")
     ]
 
+    lineas = []
+    for partido in activos:
+        if _es_equipo_seguido(partido["local"], equipos) or _es_equipo_seguido(
+            partido["visitante"], equipos
+        ):
+            sufijo = " (en juego)" if partido.get("en_juego") else ""
+            lineas.append(resultados.linea_partido(partido) + sufijo)
+
     if jugadores:
-        for indice, partido in enumerate(terminados):
+        for indice, partido in enumerate(activos):
             if indice and pausa:
                 time.sleep(pausa)
             resumen, error = descargar(URL_NBA_RESUMEN.format(id=partido["id"]))
             if error:
                 avisos.append(f"NBA ({partido['local']}): {error}")
                 continue
-            lineas.extend(lineas_jugadores(resumen, jugadores))
+            lineas.extend(
+                lineas_jugadores(
+                    resumen, jugadores, en_juego=bool(partido.get("en_juego"))
+                )
+            )
     return lineas, avisos
 
 

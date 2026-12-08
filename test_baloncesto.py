@@ -37,11 +37,15 @@ EUROLIGA = {
 }
 
 
-def evento_nba(id_, local, puntos_local, visitante, puntos_visitante, terminado=True):
+def evento_nba(id_, local, puntos_local, visitante, puntos_visitante, terminado=True,
+               estado=None):
+    tipo = {"completed": terminado}
+    if estado is not None:
+        tipo["state"] = estado
     return {
         "id": id_,
         "date": "2026-11-24T12:00Z",
-        "status": {"type": {"completed": terminado}},
+        "status": {"type": tipo},
         "competitions": [
             {
                 "competitors": [
@@ -236,6 +240,78 @@ class TestNba(unittest.TestCase):
             baloncesto.lineas_jugadores(datos, jugadores),
             ["A&lt;B (&lt;T&gt;): 2 pts, 3 reb, 4 ast en 1 min"],
         )
+
+    def test_partido_en_juego_muestra_marcador_y_estadisticas_de_seguidos(self):
+        # Costa Oeste aún en juego a las 07:17: no debe perderse.
+        marcador = {
+            "events": [
+                evento_nba(
+                    "10",
+                    "Golden State Warriors",
+                    "98",
+                    "LA Clippers",
+                    "95",
+                    terminado=False,
+                    estado="in",
+                ),
+                evento_nba(
+                    "11",
+                    "Dallas Mavericks",
+                    "0",
+                    "OKC Thunder",
+                    "0",
+                    terminado=False,
+                    estado="pre",
+                ),
+            ]
+        }
+        todos_seguidos, _ = seguidos.validar_seguidos(
+            {
+                "seguidos": {
+                    "jugadores": [
+                        {"nombre": "Stephen Curry", "buscar": ["Curry"]},
+                        {"nombre": "Baba Miller"},
+                        {"nombre": "Aday Mara", "buscar": ["Mara"]},
+                        {"nombre": "Sergio de Larrea", "buscar": ["De Larrea"]},
+                        {"nombre": "Hugo González"},
+                    ],
+                    "equipos": [
+                        {"nombre": "Golden State Warriors", "buscar": ["Warriors"]}
+                    ],
+                }
+            }
+        )
+        jugadores = seguidos.nombres_de_tipo(todos_seguidos, "jugador")
+        equipos = seguidos.nombres_de_tipo(todos_seguidos, "equipo")
+        resumen_vivo = resumen(
+            "GS",
+            ("Stephen Curry", ["29", "27", "9-17", "4", "5"]),
+            ("Baba Miller", []),
+            ("Hugo Gonzalez", ["12", "6", "2-5", "3", "1"]),
+        )
+        descargar = descarga_falsa(
+            {
+                "scoreboard": (marcador, None),
+                "summary?event=10": (resumen_vivo, None),
+            }
+        )
+
+        lineas, avisos = baloncesto.noche_nba(
+            DIA, jugadores, equipos, descargar, pausa=0
+        )
+
+        self.assertEqual(avisos, [])
+        self.assertEqual(
+            lineas,
+            [
+                "Golden State Warriors 98-95 LA Clippers (en juego)",
+                "Stephen Curry (GS): 27 pts, 4 reb, 5 ast en 29 min (en juego)",
+                "Baba Miller (GS): sin minutos aún (en juego)",
+                "Hugo González (GS): 6 pts, 3 reb, 1 ast en 12 min (en juego)",
+            ],
+        )
+        # El partido aún sin empezar (state="pre") no se descarga.
+        self.assertFalse(any("event=11" in url for url in descargar.llamadas))
 
 
 class TestSeleccion(unittest.TestCase):

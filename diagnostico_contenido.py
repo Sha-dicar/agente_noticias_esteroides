@@ -131,14 +131,16 @@ def candidatos_descripcion(entrada):
     return simples, valores_contenido(entrada)
 
 
-def limpiar_actual(titulo, texto, fuente):
+def limpiar_actual(titulo, texto, fuente, enlace=""):
     """Aplica la limpieza de HTML y la limpieza final del radar.
 
     Se usa para comparar los campos simples. La descripción real se obtiene
     con descripcion_actual(), que además reutiliza la selección del radar.
     """
     limpio = fuentes.limpiar_texto_con_parrafos(texto)
-    return noticias.limpiar_descripcion_noticia(titulo, limpio, fuente).strip()
+    return noticias.limpiar_descripcion_noticia(
+        titulo, limpio, fuente, enlace
+    ).strip()
 
 
 def descripcion_actual(entrada, titulo, fuente):
@@ -146,13 +148,18 @@ def descripcion_actual(entrada, titulo, fuente):
     limpia = fuentes.descripcion_para_noticia(
         entrada, noticias.limpiar_descripcion, titulo
     )
-    return noticias.limpiar_descripcion_noticia(titulo, limpia, fuente).strip()
+    enlace = entrada.get("link") or ""
+    return noticias.limpiar_descripcion_noticia(
+        titulo, limpia, fuente, enlace
+    ).strip()
 
 
-def limpiar_parrafos(titulo, texto, fuente):
+def limpiar_parrafos(titulo, texto, fuente, enlace=""):
     """Referencia independiente: conserva párrafos y aplica la limpieza final."""
     limpio = limpiar_con_parrafos(texto)
-    return noticias.limpiar_descripcion_noticia(titulo, limpio, fuente).strip()
+    return noticias.limpiar_descripcion_noticia(
+        titulo, limpio, fuente, enlace
+    ).strip()
 
 
 def mejor_candidato(candidatos, limpiar):
@@ -172,18 +179,20 @@ def analizar_descripcion(entrada, nombre_fuente):
     titulo = " ".join(html.unescape(entrada.get("title") or "").split())
     titulo = titulo or "(sin título)"
     fuente = nombre_fuente
+    enlace = entrada.get("link") or ""
 
     simples, contenidos = candidatos_descripcion(entrada)
     todos = simples + contenidos
 
-    # La descripción real se delega en fuentes.descripcion_mas_larga para no
-    # repetir aquí la selección, los duplicados ni el descarte de contenidos.
+    # La descripción real se delega en fuentes.descripcion_para_noticia (vía
+    # descripcion_actual) y aplica la misma limpieza final del radar, incluida
+    # la publicidad inicial de YouTube.
     texto_actual = descripcion_actual(entrada, titulo, fuente)
     _, texto_simples = mejor_candidato(
-        simples, lambda texto: limpiar_actual(titulo, texto, fuente)
+        simples, lambda texto: limpiar_actual(titulo, texto, fuente, enlace)
     )
     _, texto_parrafos = mejor_candidato(
-        todos, lambda texto: limpiar_parrafos(titulo, texto, fuente)
+        todos, lambda texto: limpiar_parrafos(titulo, texto, fuente, enlace)
     )
     bruto_mas_largo = max(todos, key=len, default="")
 

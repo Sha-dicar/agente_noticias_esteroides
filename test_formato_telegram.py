@@ -3,6 +3,7 @@
 import unittest
 
 import formato_telegram
+import telegram_texto
 
 
 IMAGEN = "https://example.com/foto.jpg"
@@ -238,7 +239,7 @@ class TestCaptions(unittest.TestCase):
         self.assertNotIn("😀", mensajes[0]["caption"])
         self.assertIn("😀", mensajes[1]["texto"])
 
-    def test_texto_individual_demasiado_largo_es_error(self):
+    def test_texto_individual_demasiado_largo_se_recorta_al_limite(self):
         noticias = [
             crear_noticia(
                 1,
@@ -247,8 +248,36 @@ class TestCaptions(unittest.TestCase):
             )
         ]
 
-        with self.assertRaises(ValueError):
-            formatear(noticias, max_descripcion=6000)
+        mensajes = formatear(noticias, max_descripcion=6000)
+
+        self.assertEqual(
+            [m["tipo"] for m in mensajes],
+            ["foto", "texto_individual", "resumen"],
+        )
+        texto = mensajes[1]["texto"]
+        self.assertLessEqual(
+            telegram_texto.longitud_visible_html(texto),
+            telegram_texto.LIMITE_TEXTO,
+        )
+        self.assertTrue(texto.endswith("…"))
+
+    def test_titulo_gigantesco_con_emojis_se_recorta_sin_romper_utf16(self):
+        noticias = [
+            crear_noticia(
+                1,
+                titulo="😀" * 2500,
+                descripcion="Descripción extra.",
+            )
+        ]
+
+        mensajes = formatear(noticias)
+
+        texto = mensajes[0]["texto"]
+        self.assertLessEqual(
+            telegram_texto.longitud_visible_html(texto),
+            telegram_texto.LIMITE_TEXTO,
+        )
+        self.assertIn("…", texto)
 
 
 class TestTextoYHtml(unittest.TestCase):
@@ -366,13 +395,36 @@ class TestTextoYHtml(unittest.TestCase):
             mensajes[0]["texto"],
         )
 
-    def test_texto_agrupado_demasiado_largo_es_error(self):
+    def test_texto_agrupado_demasiado_largo_se_recorta_al_limite(self):
         noticias = [
             crear_noticia(1, descripcion="x " * 3000)
         ]
 
-        with self.assertRaises(ValueError):
-            formatear(noticias, max_descripcion=6000)
+        mensajes = formatear(noticias, max_descripcion=6000)
+
+        texto = mensajes[0]["texto"]
+        self.assertLessEqual(
+            telegram_texto.longitud_visible_html(texto),
+            telegram_texto.LIMITE_TEXTO,
+        )
+        self.assertTrue(texto.endswith("…"))
+
+    def test_paginacion_con_noticia_larga_no_supera_el_limite(self):
+        noticias = [
+            crear_noticia(1, descripcion="a " * 3000),
+            crear_noticia(2, descripcion="b " * 3000),
+        ]
+
+        mensajes = formatear(noticias, max_descripcion=6000)
+        textos = [m for m in mensajes if m["tipo"] == "texto"]
+
+        self.assertEqual(len(textos), 2)
+        for indice, mensaje in enumerate(textos, start=1):
+            self.assertIn(f"({indice}/2)", mensaje["texto"])
+            self.assertLessEqual(
+                telegram_texto.longitud_visible_html(mensaje["texto"]),
+                telegram_texto.LIMITE_TEXTO,
+            )
 
     def test_resumen_es_independiente(self):
         mensajes = formatear([crear_noticia(1)])
@@ -382,6 +434,79 @@ class TestTextoYHtml(unittest.TestCase):
         self.assertIsNone(resumen["categoria"])
         self.assertEqual(resumen["noticias"], [])
         self.assertFalse(resumen["obligatoria"])
+
+
+class TestPrioridadSeguidos(unittest.TestCase):
+    def test_seguida_sin_foto_va_delante_de_fotos_normales_sin_perder_fotos(self):
+        noticias = [
+            crear_noticia(1, titulo="Doncic anota 45", seguido="Luka Dončić"),
+            crear_noticia(2, titulo="Otra con foto", imagen=IMAGEN),
+            crear_noticia(3, titulo="Otra sin foto"),
+        ]
+
+        mensajes = formatear(noticias)
+
+        self.assertEqual(
+            [m["tipo"] for m in mensajes],
+            ["texto", "foto", "texto", "resumen"],
+        )
+        self.assertIn("⭐", mensajes[0]["texto"])
+        self.assertIn("Doncic anota 45", mensajes[0]["texto"])
+        self.assertEqual(mensajes[1]["imagen"], IMAGEN)
+        self.assertIn("Otra sin foto", mensajes[2]["texto"])
+
+    def test_varias_seguidas_conservan_su_orden_exacto(self):
+        noticias = [
+            crear_noticia(1, titulo="Aldama brilla", seguido="Santi Aldama"),
+            crear_noticia(
+                2,
+                titulo="Curry con foto",
+                imagen="https://example.com/curry.jpg",
+                seguido="Stephen Curry",
+            ),
+            crear_noticia(3, titulo="Normal con foto", imagen=IMAGEN),
+        ]
+
+        mensajes = formatear(noticias)
+
+        self.assertEqual(
+            [m["tipo"] for m in mensajes],
+            ["texto", "foto", "foto", "resumen"],
+        )
+        self.assertIn("Aldama brilla", mensajes[0]["texto"])
+        self.assertEqual(mensajes[1]["imagen"], "https://example.com/curry.jpg")
+        self.assertEqual(mensajes[2]["imagen"], IMAGEN)
+
+    def test_sin_fotos_normales_no_parte_el_mensaje_de_texto(self):
+        noticias = [
+            crear_noticia(1, titulo="Doncic sin foto", seguido="Luka Dončić"),
+            crear_noticia(2, titulo="Normal sin foto"),
+        ]
+
+        mensajes = formatear(noticias)
+
+        self.assertEqual([m["tipo"] for m in mensajes], ["texto", "resumen"])
+        self.assertLess(
+            mensajes[0]["texto"].index("Doncic sin foto"),
+            mensajes[0]["texto"].index("Normal sin foto"),
+        )
+
+    def test_con_limite_de_imagenes_tienen_prioridad_las_seguidas(self):
+        noticias = [
+            crear_noticia(
+                1,
+                titulo="Curry con foto",
+                imagen="https://example.com/curry.jpg",
+                seguido="Stephen Curry",
+            ),
+            crear_noticia(2, titulo="Normal con foto", imagen=IMAGEN),
+        ]
+
+        mensajes = formatear(noticias, max_imagenes=1)
+
+        fotos = [m for m in mensajes if m["tipo"] == "foto"]
+        self.assertEqual(len(fotos), 1)
+        self.assertEqual(fotos[0]["imagen"], "https://example.com/curry.jpg")
 
 
 if __name__ == "__main__":

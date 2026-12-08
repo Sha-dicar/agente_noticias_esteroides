@@ -989,5 +989,37 @@ class TestFuentesDormidasEnMain(unittest.TestCase):
         self.assertEqual(contexto["codigo"], 0)
 
 
+class TestAislamientoPorraYHistorial(unittest.TestCase):
+    def test_excepcion_en_porra_no_impide_guardar_historial_entregado(self):
+        noticia = crear_noticia("Entregada")
+        radar = crear_radar([noticia])
+        mensajes = [
+            {
+                "tipo": "texto",
+                "categoria": "cat",
+                "noticias": [noticia],
+                "texto": "Entregada",
+                "obligatoria": True,
+            }
+        ]
+        resultados = [{"ok": True, "error": None, "obligatoria": True}]
+
+        with mock.patch(
+            "noticias.ejecutar_porra", side_effect=RuntimeError("fallo porra")
+        ):
+            contexto = ejecutar_main(
+                ["--telegram", "--porra"],
+                radar,
+                mensajes,
+                resultados,
+                devolver_contexto=True,
+            )
+
+        contexto["registrar"].assert_called_once()
+        contexto["guardar"].assert_called_once()
+        self.assertIn("Error inesperado en la porra: fallo porra", contexto["salida"])
+        self.assertEqual(contexto["codigo"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()

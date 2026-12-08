@@ -322,17 +322,24 @@ def enviar_foto(foto, caption, credenciales, timeout=15, silencioso=False):
 def enviar_encuesta(pregunta, opciones, credenciales, timeout=15, silencioso=True):
     """Envía una encuesta (la de la porra) y devuelve el mensaje de Telegram.
 
-    Telegram limita la pregunta a 300 caracteres y cada opción a 100. Por
-    defecto va en silencio para no hacer sonar el móvil una vez por partido.
+    Telegram limita la pregunta a 300 unidades UTF-16, cada opción a 100 y el
+    total entre 2 y 10 opciones. Por defecto va en silencio para no hacer sonar
+    el móvil una vez por partido.
     """
-    if not isinstance(pregunta, str) or not 1 <= len(pregunta) <= 300:
-        raise ErrorTelegram("La pregunta de la encuesta debe tener 1-300 caracteres.")
-    if len(opciones) < 2 or any(
-        not isinstance(opcion, str) or not 1 <= len(opcion) <= 100
+    if (
+        not isinstance(pregunta, str)
+        or not 1 <= telegram_texto.unidades_utf16(pregunta) <= 300
+    ):
+        raise ErrorTelegram(
+            "La pregunta de la encuesta debe tener 1-300 unidades UTF-16."
+        )
+    if not 2 <= len(opciones) <= 10 or any(
+        not isinstance(opcion, str)
+        or not 1 <= telegram_texto.unidades_utf16(opcion) <= 100
         for opcion in opciones
     ):
         raise ErrorTelegram(
-            "La encuesta necesita al menos 2 opciones de 1-100 caracteres."
+            "La encuesta necesita entre 2 y 10 opciones de 1-100 unidades UTF-16."
         )
     datos = {
         "question": pregunta,

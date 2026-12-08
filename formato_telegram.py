@@ -18,6 +18,39 @@ LIMITE_MENSAJE = telegram_texto.LIMITE_AGRUPACION
 LIMITE_TELEGRAM = telegram_texto.LIMITE_TEXTO
 LIMITE_CAPTION = telegram_texto.LIMITE_CAPTION
 
+# Espacio reservado para el sufijo " (99/99)" cuando una categoría se reparte
+# en varios mensajes de texto, para que el sufijo nunca rompa el límite.
+MARGEN_PAGINACION = 10
+
+
+def _recortar_utf16(texto, limite_utf16):
+    """Recorta texto plano respetando unidades UTF-16 y añade '…' si recorta."""
+    texto = _limpiar_parrafos(texto)
+    if not texto or limite_utf16 <= 0:
+        return ""
+    if telegram_texto.unidades_utf16(texto) <= limite_utf16:
+        return texto
+    if limite_utf16 == 1:
+        return "…"
+
+    # Dejamos 1 unidad UTF-16 para el carácter '…' (está en el BMP).
+    tope = limite_utf16 - 1
+    usadas = 0
+    indice_corte = 0
+    ultimo_espacio = 0
+    for indice, caracter in enumerate(texto):
+        ancho = telegram_texto.unidades_utf16(caracter)
+        if usadas + ancho > tope:
+            break
+        usadas += ancho
+        indice_corte = indice + 1
+        if caracter.isspace():
+            ultimo_espacio = indice
+
+    if ultimo_espacio > 0:
+        return texto[:ultimo_espacio].rstrip() + "…"
+    return texto[:indice_corte].rstrip() + "…"
+
 
 def _limpiar_parrafos(texto):
     """Normaliza espacios sin perder la separación entre párrafos."""
@@ -86,11 +119,14 @@ def _imagen_segura(url):
     return None
 
 
-def _cabecera_noticia(noticia, numero, hace_cuanto):
+def _cabecera_noticia(noticia, numero, hace_cuanto, titulo_texto=None):
     """Devuelve el título enlazado y la línea de fuente y tiempo."""
-    titulo = html.escape(
-        str(noticia.get("titulo") or "(sin título)"), quote=False
+    titulo_crudo = (
+        str(noticia.get("titulo") or "(sin título)")
+        if titulo_texto is None
+        else titulo_texto
     )
+    titulo = html.escape(titulo_crudo, quote=False)
     enlace = _enlace_seguro(noticia.get("enlace"))
     if enlace:
         titulo = f'<a href="{html.escape(enlace, quote=True)}">{titulo}</a>'
@@ -123,22 +159,95 @@ def _bloque_noticia(
     max_descripcion,
     hace_cuanto,
     incluir_descripcion=True,
+    titulo_texto=None,
+    descripcion_texto=None,
 ):
     """Construye el bloque HTML de una noticia, con todo el texto escapado."""
-    titulo, detalles = _cabecera_noticia(noticia, numero, hace_cuanto)
+    titulo, detalles = _cabecera_noticia(
+        noticia, numero, hace_cuanto, titulo_texto=titulo_texto
+    )
 
     lineas = [titulo]
     if detalles:
         lineas.append(f"<i>{detalles}</i>")
 
     if incluir_descripcion:
-        descripcion = _recortar(
-            noticia.get("descripcion") or "", max_descripcion
-        )
+        if descripcion_texto is None:
+            descripcion = _recortar(
+                noticia.get("descripcion") or "", max_descripcion
+            )
+        else:
+            descripcion = descripcion_texto
         if descripcion:
             lineas.append(html.escape(descripcion, quote=False))
 
     return "\n".join(lineas)
+
+
+def _bloque_noticia_seguro(
+    noticia, numero, max_descripcion, hace_cuanto, max_unidades
+):
+    """Construye el bloque de una noticia garantizando que quepa en Telegram.
+
+    Si una sola noticia (con título o descripción desmesurados) supera el tope
+    de Telegram, se recorta su descripción (y, en último extremo, el título)
+    respetando unidades UTF-16 en lugar de cancelar el envío completo.
+    """
+    bloque = _bloque_noticia(noticia, numero, max_descripcion, hace_cuanto)
+    if telegram_texto.longitud_visible_html(bloque) <= max_unidades:
+        return bloque
+
+    cabecera = _bloque_noticia(
+        noticia,
+        numero,
+        max_descripcion,
+        hace_cuanto,
+        incluir_descripcion=False,
+    )
+    largo_cabecera = telegram_texto.longitud_visible_html(cabecera)
+    # 1 unidad por el salto de línea entre la cabecera y la descripción.
+    espacio_descripcion = max_unidades - largo_cabecera - 1
+    if espacio_descripcion >= 20:
+        descripcion = _recortar(
+            noticia.get("descripcion") or "", max_descripcion
+        )
+        descripcion_recortada = _recortar_utf16(
+            descripcion, espacio_descripcion
+        )
+        return _bloque_noticia(
+            noticia,
+            numero,
+            max_descripcion,
+            hace_cuanto,
+            descripcion_texto=descripcion_recortada,
+        )
+
+    if largo_cabecera <= max_unidades:
+        return cabecera
+
+    # Caso extremo: ni el título solo cabe. Recortamos el título dejando sitio
+    # al prefijo (número/estrella) y a la línea de fuente y tiempo.
+    cabecera_vacia = _bloque_noticia(
+        noticia,
+        numero,
+        max_descripcion,
+        hace_cuanto,
+        incluir_descripcion=False,
+        titulo_texto="",
+    )
+    espacio_titulo = max_unidades - telegram_texto.longitud_visible_html(
+        cabecera_vacia
+    )
+    titulo_original = str(noticia.get("titulo") or "(sin título)")
+    titulo_recortado = _recortar_utf16(titulo_original, max(1, espacio_titulo))
+    return _bloque_noticia(
+        noticia,
+        numero,
+        max_descripcion,
+        hace_cuanto,
+        incluir_descripcion=False,
+        titulo_texto=titulo_recortado,
+    )
 
 
 def _encabezado_categoria(categoria):
@@ -164,15 +273,23 @@ def _dividir_texto(categoria, noticias, max_descripcion, hace_cuanto):
         return []
 
     encabezado = _encabezado_categoria(categoria)
+    # Reservamos espacio para " (indice/total)" y "\n\n" al calcular el tope
+    # de cada noticia individual y al agrupar bloques.
+    largo_encabezado = (
+        telegram_texto.longitud_visible_html(encabezado) + MARGEN_PAGINACION + 2
+    )
+    max_bloque = max(1, LIMITE_TELEGRAM - largo_encabezado)
 
     bloques = [
-        _bloque_noticia(noticia, numero, max_descripcion, hace_cuanto)
+        _bloque_noticia_seguro(
+            noticia, numero, max_descripcion, hace_cuanto, max_bloque
+        )
         for numero, noticia in enumerate(noticias, start=1)
     ]
 
     partes = []
     actual = []
-    longitud = telegram_texto.longitud_visible_html(encabezado) + 2
+    longitud = largo_encabezado
 
     for noticia, bloque in zip(noticias, bloques):
         extra = telegram_texto.longitud_visible_html(bloque)
@@ -181,8 +298,7 @@ def _dividir_texto(categoria, noticias, max_descripcion, hace_cuanto):
             partes.append(actual)
             actual = [(noticia, bloque)]
             longitud = (
-                telegram_texto.longitud_visible_html(encabezado)
-                + 2
+                largo_encabezado
                 + telegram_texto.longitud_visible_html(bloque)
             )
         else:
@@ -203,11 +319,6 @@ def _dividir_texto(categoria, noticias, max_descripcion, hace_cuanto):
         texto = cabecera + "\n\n" + "\n\n".join(
             bloque for _, bloque in parte
         )
-        if telegram_texto.longitud_visible_html(texto) > LIMITE_TELEGRAM:
-            raise ValueError(
-                "Una noticia de la categoría supera el límite de Telegram."
-            )
-
         mensajes.append(
             _mensaje_texto(
                 categoria,
@@ -256,10 +367,12 @@ def _mensajes_con_imagen(
     # en Telegram se vea dónde empieza cada categoría. Se cuenta dentro de los
     # límites, porque forma parte del texto visible.
     encabezado = _encabezado_categoria(categoria)
+    largo_encabezado = telegram_texto.longitud_visible_html(encabezado) + 1
+    max_bloque = max(1, LIMITE_TELEGRAM - largo_encabezado)
 
     for noticia, imagen in seleccionadas:
-        caption_completo = encabezado + "\n" + _bloque_noticia(
-            noticia, None, max_descripcion, hace_cuanto
+        caption_completo = encabezado + "\n" + _bloque_noticia_seguro(
+            noticia, None, max_descripcion, hace_cuanto, max_bloque
         )
         caption_corto = encabezado + "\n" + _bloque_noticia(
             noticia,
@@ -293,13 +406,6 @@ def _mensajes_con_imagen(
         else:
             caption = caption_corto
 
-        if telegram_texto.longitud_visible_html(
-            caption_completo
-        ) > LIMITE_TELEGRAM:
-            raise ValueError(
-                "Una noticia con foto supera el límite de Telegram."
-            )
-
         # La foto es opcional: si falla, el texto completo sigue siendo
         # obligatorio y no se duplica el contenido.
         mensajes.append(
@@ -319,29 +425,103 @@ def _mensajes_con_imagen(
     return mensajes
 
 
+def _mensajes_bloque_en_orden(
+    categoria,
+    elementos,
+    max_descripcion,
+    hace_cuanto,
+):
+    """Emite fotos y bloques de texto respetando el orden exacto de `elementos`.
+
+    Cada elemento es (noticia, imagen_o_None). Se usa para las noticias
+    marcadas con ⭐ cuando hay fotos normales detrás: así una noticia seguida
+    sin imagen mantiene su prioridad delante de las demás.
+    """
+    mensajes = []
+    texto_pendiente = []
+
+    for noticia, imagen in elementos:
+        if imagen:
+            if texto_pendiente:
+                mensajes.extend(
+                    _dividir_texto(
+                        categoria, texto_pendiente, max_descripcion, hace_cuanto
+                    )
+                )
+                texto_pendiente = []
+            mensajes.extend(
+                _mensajes_con_imagen(
+                    categoria, [(noticia, imagen)], max_descripcion, hace_cuanto
+                )
+            )
+        else:
+            texto_pendiente.append(noticia)
+
+    if texto_pendiente:
+        mensajes.extend(
+            _dividir_texto(
+                categoria, texto_pendiente, max_descripcion, hace_cuanto
+            )
+        )
+    return mensajes
+
+
 def _mensajes_categoria(
     categoria,
     max_descripcion,
     hace_cuanto,
     max_imagenes,
 ):
-    """Convierte una categoría en mensajes de fotos y de texto."""
+    """Convierte una categoría en mensajes de fotos y de texto.
+
+    Las noticias marcadas con ⭐ (seguidos) conservan su prioridad delante de
+    las normales aunque no traigan imagen, sin reducir el número total de fotos.
+    """
     if max_imagenes is not None and (
         isinstance(max_imagenes, bool) or max_imagenes < 0
     ):
         raise ValueError("El número de imágenes no puede ser negativo.")
 
-    seleccionadas = []
-    restantes = []
-
+    # Asignamos fotos en orden de aparición (las ⭐ ya van primero), respetando
+    # max_imagenes si está definido.
+    asignadas = []
+    fotos_usadas = 0
     for noticia in categoria["noticias"]:
         imagen = _imagen_segura(noticia.get("imagen"))
-        if imagen and (
-            max_imagenes is None or len(seleccionadas) < max_imagenes
-        ):
-            seleccionadas.append((noticia, imagen))
+        if imagen and (max_imagenes is None or fotos_usadas < max_imagenes):
+            asignadas.append((noticia, imagen))
+            fotos_usadas += 1
         else:
-            restantes.append(noticia)
+            asignadas.append((noticia, None))
+
+    destacadas = [par for par in asignadas if par[0].get("seguido")]
+    normales = [par for par in asignadas if not par[0].get("seguido")]
+
+    # Si hay noticias ⭐ sin foto y fotos normales detrás, emitimos primero el
+    # bloque ⭐ en su orden exacto para que ninguna ⭐ quede enterrada al final.
+    hay_destacada_sin_foto = any(imagen is None for _, imagen in destacadas)
+    hay_foto_normal = any(imagen is not None for _, imagen in normales)
+
+    if hay_destacada_sin_foto and hay_foto_normal:
+        mensajes = _mensajes_bloque_en_orden(
+            categoria, destacadas, max_descripcion, hace_cuanto
+        )
+        fotos_normales = [(n, img) for n, img in normales if img]
+        texto_normal = [n for n, img in normales if not img]
+        mensajes.extend(
+            _mensajes_con_imagen(
+                categoria, fotos_normales, max_descripcion, hace_cuanto
+            )
+        )
+        mensajes.extend(
+            _dividir_texto(
+                categoria, texto_normal, max_descripcion, hace_cuanto
+            )
+        )
+        return mensajes
+
+    seleccionadas = [(n, img) for n, img in asignadas if img]
+    restantes = [n for n, img in asignadas if not img]
 
     mensajes = _mensajes_con_imagen(
         categoria, seleccionadas, max_descripcion, hace_cuanto

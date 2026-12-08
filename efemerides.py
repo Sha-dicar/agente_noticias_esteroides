@@ -16,6 +16,7 @@ import datetime
 import html
 import json
 import random
+import re
 
 import fuentes
 from seguidos import normalizar
@@ -25,33 +26,34 @@ URL_EFEMERIDES = (
     "https://es.wikipedia.org/api/rest_v1/feed/onthisday/events/{mes:02d}/{dia:02d}"
 )
 
-# Fragmentos sin tildes ni mayúsculas que se buscan en las descripciones de
-# los artículos. Son deliberadamente concretos: "espacial" a secas, por
-# ejemplo, coincidía con la descripción de una universidad.
+# Palabras/frases completas (se buscan con límites de palabra \b para que
+# "nasa" no coincida con "quinasa" ni "apple" con "pineapple") y raíces
+# (prefijo \b, para cubrir derivados como "baloncestista" u "informática").
 PALABRAS_DEPORTE = (
     "futbol",
-    "baloncest",
     "club deportivo",
-    "olimpic",
     "fifa",
     "uefa",
     "copa mundial",
     "nba",
     "tenis",
     "formula 1",
-    "ciclis",
     "atletismo",
     "deportista",
     "multideportivo",
     "campeonato",
     "real madrid",
 )
+RAICES_DEPORTE = (
+    "baloncest",
+    "olimpic",
+    "ciclis",
+)
 PALABRAS_TECNOLOGIA = (
     "videoconsola",
     "videojuego",
     "ordenador",
     "computadora",
-    "informatic",
     "internet",
     "software",
     "sistema operativo",
@@ -74,6 +76,19 @@ PALABRAS_TECNOLOGIA = (
     # No "planeta" a secas: coincidiría con la editorial Planeta.
     "planeta del sistema solar",
 )
+RAICES_TECNOLOGIA = (
+    "informatic",
+)
+
+
+def _compilar_patron(palabras, raices):
+    partes = [rf"\b{re.escape(p)}\b" for p in palabras]
+    partes.extend(rf"\b{re.escape(r)}" for r in raices)
+    return re.compile("|".join(partes))
+
+
+_RE_DEPORTE = _compilar_patron(PALABRAS_DEPORTE, RAICES_DEPORTE)
+_RE_TECNOLOGIA = _compilar_patron(PALABRAS_TECNOLOGIA, RAICES_TECNOLOGIA)
 
 MESES = (
     "ene", "feb", "mar", "abr", "may", "jun",
@@ -84,9 +99,9 @@ MESES = (
 def tema_de(descripcion):
     """Devuelve "deporte", "tecnologia" o None según la descripción."""
     texto = normalizar(descripcion)
-    if any(palabra in texto for palabra in PALABRAS_DEPORTE):
+    if _RE_DEPORTE.search(texto):
         return "deporte"
-    if any(palabra in texto for palabra in PALABRAS_TECNOLOGIA):
+    if _RE_TECNOLOGIA.search(texto):
         return "tecnologia"
     return None
 

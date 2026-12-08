@@ -17,7 +17,11 @@ python noticias.py "Real Madrid" --max 3
 python noticias.py --categoria datos --dias 14
 python noticias.py --max-fuente 1 --max-categoria 3
 python noticias.py --telegram-simular --no-guardar
+python noticias.py --telegram-simular --sin-historial --no-guardar --resultados --efemeride --porra
+python noticias.py --telegram-simular --no-guardar --tendencias
+python noticias.py --no-guardar --detalle
 python noticias.py --telegram --imagenes 1
+python -B -m unittest discover -q
 ```
 
 ## Telegram
@@ -33,8 +37,9 @@ python noticias.py --telegram --imagenes 1
 - Las noticias con imagen se envían como foto. Si el texto no cabe en el caption
   de 1.024 unidades UTF-16 visibles, la foto lleva un caption corto y el texto
   completo se envía en un mensaje aparte.
-- Los mensajes de texto respetan el límite visible de 4.096 unidades UTF-16. No
-  se truncan ni se dividen noticias individuales que superen ese límite.
+- Los mensajes de texto respetan el límite visible de 4.096 unidades UTF-16. Si
+  una noticia individual supera ese límite, se recorta de forma segura por
+  unidades UTF-16 para no cancelar el resto del envío.
 - Si Telegram rechaza una foto, se intenta enviar su texto completo. El
   historial solo registra las noticias cuyos mensajes necesarios se entregaron.
 
@@ -79,20 +84,22 @@ días sin actividad en el repositorio.
 
 ## Archivos
 
-- `noticias.py`: programa principal (modo temas y modo radar).
-- `fuentes.py`: descarga y normalización de feeds.
-- `historial.py`: historial local de noticias vistas.
-- `formato_telegram.py`: formato HTML y selección de fotos para Telegram.
-- `telegram_texto.py`: conteo de texto visible en unidades UTF-16.
-- `telegram_envio.py`: lectura de credenciales y envío a Telegram.
-- `config.json`: categorías, temas y fuentes.
-- `feeds_candidatos.txt` y `comprobar_feeds.py`: catálogo y diagnóstico de feeds.
-- `docs/decisiones.md`: registro de decisiones.
-- `MEMORY.md`: estado técnico y funcional del proyecto.
+- `noticias.py`: programa principal y orquestador (modo temas y modo radar).
+- `configuracion.py`: carga y validación de `config.json`.
+- `deduplicacion.py`: deduplicación exacta, detección de misma historia e índice del historial.
+- `fuentes.py`: descarga (timeout, gzip acotado) y normalización de feeds RSS/Atom y Google News.
+- `descripciones.py`, `filtros.py` y `presentacion.py`: limpieza de descripciones, filtros de contenido y salida por terminal.
+- `resultados.py` y `baloncesto.py`: resultados de fútbol, selección española, Real Madrid en Euroliga y noche NBA (`--resultados`).
+- `seguidos.py`: jugadores y equipos seguidos de `config.json` (etiqueta ⭐ y estadísticas NBA).
+- `tendencias.py`: búsquedas en tendencia en España de Google Trends (`--tendencias`).
+- `efemerides.py`: efeméride de deporte o tecnología de Wikipedia (`--efemeride`).
+- `porra.py`: porra semanal en 3 temáticas (Euroliga Real Madrid, Premier League y Resto) con estadísticas diferenciadas (`--porra`, estado en `datos/porra.json`).
+- `historial.py`: historial local de noticias vistas (`datos/historial.json`).
+- `formato_telegram.py`, `telegram_texto.py` y `telegram_envio.py`: formato HTML, conteo UTF-16 y envío por Bot API.
+- `config.json`: seguidos, 8 categorías, temas y 53 fuentes.
+- `feeds_candidatos.txt`, `comprobar_feeds.py` y `diagnostico_contenido.py`: catálogo y herramientas de diagnóstico.
+- `docs/decisiones.md` y `MEMORY.md`: registro de decisiones y estado técnico actualizado.
 
 ## Estado
 
-Radar por categorías con historial, deduplicación, filtros y envío por Telegram
-con imágenes. El envío real a Telegram está implementado y probado con mocks,
-pero no se ha ejecutado contra Telegram. El workflow de GitHub Actions está
-preparado, pero todavía no se ha ejecutado en GitHub.
+En producción con GitHub Actions 3 veces al día (07:17, 15:17 y 23:17 Europe/Madrid), con entrega a Telegram, persistencia en la rama `historial`, concurrencia controlada por host, extras diarios (`--resultados`, `--tendencias`, `--efemeride`) y porra semanal en 3 temáticas (`--porra`). Suite unitaria con mocks en `test_*.py`.

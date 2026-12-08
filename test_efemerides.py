@@ -88,6 +88,9 @@ class TestTema(unittest.TestCase):
             "político y revolucionario cubano",
             "universidad pública de investigación espacial",
             "grupo editorial Planeta",
+            "proteína quinasa humana",
+            "cultivo de pineapple en Hawái",
+            "antigua ciudad de Manasa",
             "",
             None,
         ):

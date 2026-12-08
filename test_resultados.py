@@ -247,7 +247,18 @@ class TestDescargarJson(unittest.TestCase):
             datos, error = resultados.descargar_json("https://example.com")
 
         self.assertIsNone(datos)
-        self.assertIn("demasiado grande", error)
+        self.assertIn("supera el límite de 3 MB", error)
+
+    def test_gzip_que_supera_el_limite_al_descomprimir_se_rechaza(self):
+        comprimido = gzip.compress(b" " * (resultados.LIMITE_BYTES + 100))
+        self.assertLess(len(comprimido), resultados.LIMITE_BYTES)
+        with mock.patch(
+            "urllib.request.urlopen", return_value=self._respuesta(comprimido)
+        ):
+            datos, error = resultados.descargar_json("https://example.com")
+
+        self.assertIsNone(datos)
+        self.assertIn("descomprimida supera el límite de 3 MB", error)
 
 
 class TestIntegracionRadar(unittest.TestCase):

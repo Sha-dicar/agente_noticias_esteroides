@@ -27,7 +27,7 @@ on:
           - no
           - si
       resultados:
-        description: 'añadir los resultados de fútbol de ayer'
+        description: 'añadir los resultados de ayer (fútbol, selección, Euroliga y NBA)'
         required: true
         default: no
         type: choice
@@ -51,7 +51,7 @@ on:
           - no
           - si
       porra:
-        description: 'porra: cerrar encuestas y abrir las de hoy (solo con historial)'
+        description: 'porra semanal: cerrar terminadas y abrir la semana los lunes (solo con historial)'
         required: true
         default: no
         type: choice
@@ -135,8 +135,10 @@ jobs:
           echo "tendencias=$tendencias" >> "$GITHUB_OUTPUT"
           echo "efemeride=$efemeride" >> "$GITHUB_OUTPUT"
           echo "porra=$porra" >> "$GITHUB_OUTPUT"
+          echo "cron=$EVENTO_CRON" >> "$GITHUB_OUTPUT"
           echo "Modo: $modo"
           echo "Historial: $historial"
+          echo "Cron: ${EVENTO_CRON:-manual}"
           echo "Resultados: $resultados"
           echo "Tendencias: $tendencias"
           echo "Efeméride: $efemeride"
@@ -177,7 +179,7 @@ jobs:
         with:
           ref: historial
           path: historial-repo
-          fetch-depth: 0
+          fetch-depth: 1
           persist-credentials: true
 
       - name: Validar historial
@@ -201,6 +203,23 @@ jobs:
           ):
               raise SystemExit("El historial no tiene el formato esperado.")
           print(f"Historial válido: {ruta}")
+
+          # Si existe datos/porra.json, lo validamos también para no arrancar
+          # con un estado corrupto que reinicie el acumulado en silencio.
+          ruta_porra = Path("historial-repo/datos/porra.json")
+          if ruta_porra.is_file():
+              try:
+                  with ruta_porra.open(encoding="utf-8") as archivo:
+                      porra = json.load(archivo)
+              except (OSError, ValueError) as error:
+                  raise SystemExit(f"El estado de la porra no es válido: {error}")
+              if not isinstance(porra, dict) or not isinstance(
+                  porra.get("pendientes"), list
+              ):
+                  raise SystemExit(
+                      "El estado de la porra no tiene el formato esperado."
+                  )
+              print(f"Porra válida: {ruta_porra}")
           PY
 
       - name: Simulación
@@ -234,13 +253,14 @@ jobs:
             exit 0
           fi
           if [ "${{ steps.modo.outputs.historial }}" = "si" ]; then
-            python -u noticias.py --telegram --historial "$GITHUB_WORKSPACE/historial-repo/datos/historial.json" --porra-archivo "$GITHUB_WORKSPACE/historial-repo/datos/porra.json" $RADAR_LIMITES $RADAR_RESULTADOS $RADAR_TENDENCIAS $RADAR_EFEMERIDE $RADAR_PORRA
+            python -u noticias.py --telegram --historial "$GITHUB_WORKSPACE/historial-repo/datos/historial.json" --porra-archivo "$GITHUB_WORKSPACE/historial-repo/datos/porra.json" --cache-feeds "$GITHUB_WORKSPACE/historial-repo/datos/cache_feeds.json" $RADAR_LIMITES $RADAR_RESULTADOS $RADAR_TENDENCIAS $RADAR_EFEMERIDE $RADAR_PORRA
           else
             # Sin historial no hay dónde guardar la porra: no se abren encuestas
             # que luego no se podrían cerrar.
             python -u noticias.py --telegram --sin-historial --no-guardar $RADAR_LIMITES $RADAR_RESULTADOS $RADAR_TENDENCIAS $RADAR_EFEMERIDE
-          fi
+          fi > "$RUNNER_TEMP/radar.log"
           codigo=$?
+          cat "$RUNNER_TEMP/radar.log"
           echo "codigo=$codigo" >> "$GITHUB_OUTPUT"
           exit 0
 
@@ -257,6 +277,10 @@ jobs:
           # Estado de la porra (encuestas abiertas y acumulado), si existe.
           if [ -f datos/porra.json ]; then
             git add -f datos/porra.json
+          fi
+          # Caché HTTP condicional (ETag / Last-Modified) de los feeds, si existe.
+          if [ -f datos/cache_feeds.json ]; then
+            git add -f datos/cache_feeds.json
           fi
 
           if git diff --cached --quiet; then
@@ -289,7 +313,8 @@ jobs:
           {
             echo "## Radar de noticias"
             echo "- Modo: \`${{ steps.modo.outputs.modo }}\`"
-            echo "- Evento: \`${{ github.event_name }}\`"
+            echo "- Evento: \`${{ github.event_name }}\` (cron: \`${{ steps.modo.outputs.cron || 'manual' }}\`)"
+            echo "- Extras: resultados=\`${{ steps.modo.outputs.resultados || 'no' }}\`, tendencias=\`${{ steps.modo.outputs.tendencias || 'no' }}\`, efemeride=\`${{ steps.modo.outputs.efemeride || 'no' }}\`, porra=\`${{ steps.modo.outputs.porra || 'no' }}\`"
             echo "- Código del radar: \`${{ steps.radar.outputs.codigo || 'no aplica' }}\`"
             echo "- Persistencia del historial: \`${{ steps.guardar.outputs.persistido || 'no aplica' }}\`"
             echo "- Commit del historial: \`${{ steps.guardar.outputs.commit || 'sin commit' }}\`"
@@ -298,6 +323,52 @@ jobs:
               echo "- ERROR: el historial no se persistió correctamente en la rama remota."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ -f "$RUNNER_TEMP/radar.log" ]; then
+            python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import os
+          from pathlib import Path
+
+          log = Path(os.environ["RUNNER_TEMP"]) / "radar.log"
+          lineas = log.read_text(encoding="utf-8", errors="replace").splitlines()
+          enviados = sum(1 for l in lineas if l.startswith("Mensaje ") and l.endswith(" enviado"))
+          fallidos = [l for l in lineas if l.startswith("Mensaje ") and " no enviado:" in l]
+          avisos = [l for l in lineas if l.startswith("Aviso:") or l.startswith("Porra:") or l.startswith("Error inesperado")]
+
+          seccion = None
+          errores_fuentes = []
+          dormidas = []
+          for linea in lineas:
+              if linea == "Fuentes con error:":
+                  seccion = "errores"
+                  continue
+              if linea.startswith("Fuentes sin publicar hace"):
+                  seccion = "dormidas"
+                  continue
+              if linea.startswith("- "):
+                  if seccion == "errores":
+                      errores_fuentes.append(linea)
+                  elif seccion == "dormidas":
+                      dormidas.append(linea)
+              else:
+                  seccion = None
+
+          print("")
+          print("### Detalle del envío")
+          print(f"- Mensajes enviados: `{enviados}` (fallidos: `{len(fallidos)}`)")
+          print(f"- Fuentes con error: `{len(errores_fuentes)}`")
+          for item in errores_fuentes[:15]:
+              print(f"  {item}")
+          if dormidas:
+              print(f"- Fuentes dormidas: `{len(dormidas)}`")
+              for item in dormidas[:15]:
+                  print(f"  {item}")
+          if avisos:
+              print("- Avisos y porra:")
+              for item in avisos[:15]:
+                  print(f"  - {item}")
+          PY
+          fi
 
       - name: Fallar si el radar falló
         if: steps.modo.outputs.modo == 'produccion' && steps.radar.outputs.codigo != '0'

@@ -10,9 +10,9 @@ ia_programacion|Hugging Face|https://huggingface.co/blog/feed.xml
 ia_programacion|Ars Technica IA|https://arstechnica.com/ai/feed/
 ia_programacion|Simon Willison|https://simonwillison.net/atom/everything/
 ia_programacion|OpenCode releases|https://github.com/anomalyco/opencode/releases.atom
-ia_programacion|MoureDev (YouTube)|https://www.youtube.com/feeds/videos.xml?channel_id=UC_seWBB7USKanhHB4KbWXKw
-ia_programacion|midudev (YouTube)|https://www.youtube.com/feeds/videos.xml?channel_id=UC3aj05GEEyzdOqYM5FLSFeg
-ia_programacion|Dot CSV (YouTube)|https://www.youtube.com/feeds/videos.xml?channel_id=UCOTko-zmnQTcOxSRdg5_uOQ
+ia_programacion|MoureDev by Brais Moure (YouTube)|https://www.youtube.com/feeds/videos.xml?channel_id=UCxPD7bsocoAMq8Dj18kmGyQ
+ia_programacion|midudev (YouTube)|https://www.youtube.com/feeds/videos.xml?channel_id=UC8LeXCWOalN8SxlrPcG-PaQ
+ia_programacion|Dot CSV Lab (YouTube)|https://www.youtube.com/feeds/videos.xml?channel_id=UCOTko-zmnQTcOxSRdg5_uOQ
 ia_programacion|Genbeta|https://www.genbeta.com/feedburner.xml
 actualidad_finanzas|Noahpinion|https://www.noahpinion.blog/feed
 actualidad_finanzas|Xataka|https://www.xataka.com/feedburner.xml
@@ -55,3 +55,11 @@ sorpresa|La Brújula Verde|https://www.labrujulaverde.com/feed
 sorpresa|El País Ciencia|https://feeds.elpais.com/mrss-s/pages/ep/site/elpais.com/section/ciencia/portada
 sorpresa|Quanta Magazine|https://www.quantamagazine.org/feed/
 sorpresa|NASA|https://www.nasa.gov/feed/
+nba|NBAmaniacs|https://www.nbamaniacs.com/feed/
+datos|Miguel Troyano|https://www.migueltroyano.com/feed/
+datos|Los Datos como Herramienta|https://losdatoscomoherramienta.blogspot.com/feeds/posts/default?alt=rss
+datos|Mónica Mesa|https://www.monicamesa.es/feed/
+datos|FourMoo|https://www.fourmoo.com/feed
+datos|Data Bear|https://databear.com/feed
+datos|Phil Seamark|https://dax.tips/feed/
+datos|Data Mozart|https://datamozart.substack.com/feed

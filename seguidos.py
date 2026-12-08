@@ -20,6 +20,10 @@ import unicodedata
 
 TIPOS = {"jugadores": "jugador", "equipos": "equipo"}
 
+# Por defecto, la etiqueta ⭐ solo se aplica a categorías deportivas para evitar
+# falsos positivos como "Dynasty Warriors" en videojuegos o "curry" en ciencia.
+CATEGORIAS_DEPORTES = frozenset({"futbol", "baloncesto", "nba"})
+
 
 def normalizar(texto):
     """Minúsculas y sin tildes, para comparar "Dončić" con "doncic"."""
@@ -89,16 +93,24 @@ def mencionado_en(texto, seguidos):
     return None
 
 
-def marcar_radar(radar, seguidos):
+def marcar_radar(radar, seguidos, categorias_permitidas=CATEGORIAS_DEPORTES):
     """Marca las noticias que mencionan a un seguido y las pone primero.
 
     Añade a esas noticias la clave "seguido" con su nombre (la presentación
-    pinta ⭐) y, dentro de cada categoría, las coloca delante conservando el
-    orden entre ellas. No cambia qué noticias se eligieron.
+    pinta ⭐) y, dentro de cada categoría deportiva permitida, las coloca
+    delante conservando el orden entre ellas. No cambia qué noticias se
+    eligieron.
     """
     if not seguidos:
         return radar
     for categoria in radar.get("categorias", []):
+        categoria_id = categoria.get("id")
+        if (
+            categorias_permitidas is not None
+            and categoria_id is not None
+            and categoria_id not in categorias_permitidas
+        ):
+            continue
         marcadas = []
         resto = []
         for noticia in categoria.get("noticias", []):

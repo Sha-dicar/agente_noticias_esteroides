@@ -92,6 +92,44 @@ class TestPalabrasClave(unittest.TestCase):
             with self.subTest(valor=valor):
                 self.assertEqual(fuentes.palabras_clave(valor), set())
 
+    def test_palabras_cortas_clave_cuentan(self):
+        self.assertEqual(
+            fuentes.palabras_clave("Lesión de Curry en la NBA ante Utah"),
+            {"lesion", "curry", "nba"},
+        )
+        self.assertTrue(
+            misma(
+                "Curry sufre lesiones de tobillo en la NBA",
+                "Lesión de Curry ante Utah en la NBA",
+            )
+        )
+
+    def test_plurales_en_es_se_normalizan(self):
+        self.assertEqual(
+            fuentes.palabras_clave("lesiones millones campeones"),
+            {"lesion", "millon", "campeon"},
+        )
+        self.assertTrue(
+            misma(
+                "Sony invierte 50 millones en su nueva consola PS5",
+                "PS5 recibe un millón extra de unidades de Sony",
+            )
+        )
+
+    def test_palabras_de_relleno_generico_no_emparejan_noticias_distintas(self):
+        self.assertFalse(
+            misma(
+                "El Real Madrid logra una gran victoria en la temporada",
+                "El entrenador del Real Madrid habla de la victoria",
+            )
+        )
+        self.assertFalse(
+            misma(
+                "OpenAI lanza nuevo modelo para la empresa",
+                "El sistema de modelo de OpenAI cambia de versión",
+            )
+        )
+
 
 class TestMismaHistoria(unittest.TestCase):
     def test_ejemplo_ronaldinho(self):

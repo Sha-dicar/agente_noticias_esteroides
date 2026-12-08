@@ -121,6 +121,32 @@ class TestMarcarRadar(unittest.TestCase):
 
         self.assertNotIn("seguido", radar["categorias"][0]["noticias"][0])
 
+    def test_solo_marca_categorias_deportivas(self):
+        radar = {
+            "categorias": [
+                {
+                    "id": "videojuegos",
+                    "noticias": [noticia("Dynasty Warriors llega en 2027")],
+                },
+                {
+                    "id": "sorpresa",
+                    "noticias": [noticia("La ciencia detrás del curry")],
+                },
+                {
+                    "id": "nba",
+                    "noticias": [noticia("Curry lidera a los Warriors")],
+                },
+            ]
+        }
+
+        seguidos.marcar_radar(radar, LISTA)
+
+        self.assertNotIn("seguido", radar["categorias"][0]["noticias"][0])
+        self.assertNotIn("seguido", radar["categorias"][1]["noticias"][0])
+        self.assertEqual(
+            radar["categorias"][2]["noticias"][0]["seguido"], "Stephen Curry"
+        )
+
 
 class TestEstrella(unittest.TestCase):
     def test_telegram(self):

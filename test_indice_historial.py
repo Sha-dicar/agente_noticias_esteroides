@@ -358,7 +358,7 @@ class TestNoRecorreElHistorial(unittest.TestCase):
         real = datetime.fromisoformat
 
         with mock.patch(
-            "noticias.datetime", wraps=datetime
+            "deduplicacion.datetime", wraps=datetime
         ) as falso_datetime:
             falso_datetime.fromisoformat = mock.Mock(side_effect=real)
             indice = noticias.preparar_indice_historial(registro)

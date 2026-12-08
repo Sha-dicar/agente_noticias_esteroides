@@ -5,7 +5,10 @@
       {"nombre": "Stephen Curry", "buscar": ["Curry"]},
       {"nombre": "LeBron James", "buscar": ["LeBron"]},
       {"nombre": "Santi Aldama", "buscar": ["Aldama"]},
-      {"nombre": "Hugo González"}
+      {"nombre": "Hugo González"},
+      {"nombre": "Aday Mara", "buscar": ["Mara"]},
+      {"nombre": "Sergio de Larrea", "buscar": ["De Larrea"]},
+      {"nombre": "Baba Miller"}
     ],
     "equipos": [
       {"nombre": "Golden State Warriors", "buscar": ["Warriors"]}
@@ -20,7 +23,7 @@
         {"nombre": "SQLBI", "url": "https://www.sqlbi.com/feed/", "idioma": "en", "tipo": "analisis"},
         {"nombre": "Fabric Blog", "url": "https://blog.fabric.microsoft.com/en-nz/blog/feed/", "idioma": "en", "tipo": "novedades"},
         {"nombre": "Excelerator BI", "url": "https://exceleratorbi.com.au/feed", "idioma": "en", "tipo": "analisis"},
-        {"nombre": "Power BI Blog oficial", "url": "https://powerbi.microsoft.com/es-es/blog/feed/", "idioma": "en", "tipo": "novedades"},
+        {"nombre": "Power BI Blog oficial", "url": "https://powerbi.microsoft.com/es-es/blog/feed/", "idioma": "es", "tipo": "novedades"},
         {"nombre": "Guy in a Cube (YouTube)", "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCFp1vaKzpfvoGai0vE5VJ0w", "idioma": "en", "tipo": "aprender", "excluir": ["/shorts/"]},
         {"nombre": "Lucas Mengual - Hablando de Data", "url": "https://hablandodedata.substack.com/feed", "idioma": "es", "tipo": "analisis"},
         {"nombre": "Israel Álvarez - Lo que Cuentan los Datos", "url": "https://ezapiens.substack.com/feed", "idioma": "es", "tipo": "analisis"},
@@ -69,9 +72,10 @@
     "futbol": {
       "titulo": "Fútbol",
       "temas": ["Real Madrid", "LaLiga", "Premier League"],
+      "temas_excluir": ["realmadrid.com", "Real Madrid CF", "LaLiga"],
       "fuentes": [
-        {"nombre": "El Mundo futbol", "url": "https://e00-elmundo.uecdn.es/elmundodeporte/rss/futbol.xml", "idioma": "es", "tipo": "actualidad"},
-        {"nombre": "Marca Real Madrid", "url": "https://e00-marca.uecdn.es/rss/futbol/real-madrid.xml", "idioma": "es", "tipo": "actualidad"},
+        {"nombre": "El Mundo futbol", "url": "https://e00-elmundo.uecdn.es/elmundodeporte/rss/futbol.xml", "idioma": "es", "tipo": "actualidad", "excluir": ["/directo/", "en directo", "minuto a minuto"]},
+        {"nombre": "Marca Real Madrid", "url": "https://e00-marca.uecdn.es/rss/futbol/real-madrid.xml", "idioma": "es", "tipo": "actualidad", "excluir": ["/directo/", "en directo", "minuto a minuto"]},
         {"nombre": "BBC Sport futbol", "url": "https://feeds.bbci.co.uk/sport/football/rss.xml", "idioma": "en", "tipo": "actualidad", "excluir": ["/iplayer/", "/videos/"], "max": 1},
         {"nombre": "BBC Sport Premier League", "url": "https://feeds.bbci.co.uk/sport/football/premier-league/rss.xml", "idioma": "en", "tipo": "actualidad", "excluir": ["/iplayer/", "/videos/"]},
         {"nombre": "Sky Sports futbol", "url": "https://www.skysports.com/rss/11095", "idioma": "en", "tipo": "actualidad", "excluir": ["/live/", "/live-blog/", "/watch/video/"]}
@@ -80,10 +84,10 @@
     "baloncesto": {
       "titulo": "Baloncesto",
       "temas": ["Real Madrid baloncesto", "Euroliga", "Liga Endesa"],
+      "temas_excluir": ["acb.com"],
       "max": 2,
       "temas_max": 1,
       "fuentes": [
-        {"nombre": "NBAmaniacs", "url": "https://www.nbamaniacs.com/feed/", "idioma": "es", "tipo": "actualidad", "excluir": ["/previas/"]},
         {"nombre": "Gigantes del Basket", "url": "https://www.gigantes.com/feed/", "idioma": "es", "tipo": "actualidad", "max": 2, "excluir": ["/wnba/"]}
       ]
     },
@@ -92,7 +96,9 @@
       "temas": ["Luka Doncic", "Stephen Curry", "LeBron James", "Golden State Warriors", "españoles en la NBA"],
       "temas_max": 3,
       "temas_orden": "fecha",
-      "fuentes": []
+      "fuentes": [
+        {"nombre": "NBAmaniacs", "url": "https://www.nbamaniacs.com/feed/", "idioma": "es", "tipo": "actualidad", "max": 2, "excluir": ["/previas/"]}
+      ]
     },
     "videojuegos": {
       "titulo": "Videojuegos (industria)",

@@ -213,6 +213,7 @@ class TestWorkflow(unittest.TestCase):
             "python -u noticias.py --telegram --historial "
             '"$GITHUB_WORKSPACE/historial-repo/datos/historial.json" '
             '--porra-archivo "$GITHUB_WORKSPACE/historial-repo/datos/porra.json" '
+            '--cache-feeds "$GITHUB_WORKSPACE/historial-repo/datos/cache_feeds.json" '
             "$RADAR_LIMITES",
             envio,
         )
@@ -475,6 +476,39 @@ class TestWorkflow(unittest.TestCase):
 
         self.assertIn("if [ -f datos/porra.json ]; then", guardar)
         self.assertIn("git add -f datos/porra.json", guardar)
+
+    def test_la_cache_de_feeds_se_guarda_en_la_rama(self):
+        guardar = self._bloque("Guardar historial en la rama")
+
+        self.assertIn("if [ -f datos/cache_feeds.json ]; then", guardar)
+        self.assertIn("git add -f datos/cache_feeds.json", guardar)
+
+    def test_checkout_historial_usa_fetch_depth_uno(self):
+        checkout = self._bloque("Checkout de la rama historial")
+
+        self.assertIn("fetch-depth: 1", checkout)
+        self.assertNotIn("fetch-depth: 0", checkout)
+
+    def test_determinar_modo_imprime_y_publica_cron(self):
+        modo = self._bloque("Determinar modo")
+
+        self.assertIn('echo "cron=$EVENTO_CRON" >> "$GITHUB_OUTPUT"', modo)
+        self.assertIn('echo "Cron: ${EVENTO_CRON:-manual}"', modo)
+
+    def test_validar_historial_valida_porra_si_existe(self):
+        validar = self._bloque("Validar historial")
+
+        self.assertIn('Path("historial-repo/datos/porra.json")', validar)
+        self.assertIn("if ruta_porra.is_file():", validar)
+
+    def test_resumen_incluye_cron_extras_y_detalle_del_log(self):
+        resumen = self._bloque("Resumen")
+
+        self.assertIn("steps.modo.outputs.cron", resumen)
+        self.assertIn("Extras: resultados=", resumen)
+        self.assertIn("radar.log", resumen)
+        self.assertIn("Mensajes enviados:", resumen)
+        self.assertIn("Fuentes con error:", resumen)
 
 
 if __name__ == "__main__":

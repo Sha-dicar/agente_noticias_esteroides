@@ -44,6 +44,24 @@ class TestDescripcionesDiagnostico(unittest.TestCase):
 
         self.assertEqual(actual, "Texto & más.")
 
+    def test_youtube_limpia_publicidad_inicial_igual_que_el_radar(self):
+        entrada = {
+            "title": "Cómo funciona DAX",
+            "link": "https://www.youtube.com/watch?v=abc123",
+            "summary": (
+                "Usa el cupón PROMO en https://tienda.example.com\n\n"
+                "En este vídeo explicamos cómo optimizar medidas DAX."
+            ),
+        }
+
+        actual = diagnostico.descripcion_actual(entrada, "Cómo funciona DAX", "Canal")
+        datos = diagnostico.analizar_descripcion(entrada, "Canal")
+
+        self.assertEqual(
+            actual, "En este vídeo explicamos cómo optimizar medidas DAX."
+        )
+        self.assertEqual(datos["actual"], len(actual))
+
 
 class TestImagenesDiagnostico(unittest.TestCase):
     def test_extraccion_coincide_con_la_del_radar(self):

@@ -64,38 +64,72 @@ ETIQUETAS_BLOQUE = {
 ETIQUETAS_IGNORADAS = {"script", "style"}
 
 
-def descargar_datos(url):
-    """Descarga una URL de feed y devuelve sus bytes ya descomprimidos.
+def _texto_limite(limite_bytes):
+    """Formatea un límite de bytes de forma legible (ej. '5 MB' o '3 MB')."""
+    if limite_bytes > 0 and limite_bytes % (1024 * 1024) == 0:
+        return f"{limite_bytes // (1024 * 1024)} MB"
+    return f"{limite_bytes} bytes"
 
-    Devuelve (datos, codigo_http, motivo): `motivo` es None si todo fue bien,
-    y entonces `datos` son los bytes. La usan el radar (descargar_feed) y
-    comprobar_feeds.py, para que ambos descarguen igual: mismo timeout,
-    User-Agent, límite de tamaño y descompresión gzip.
+
+def _cabecera_respuesta(respuesta, nombre):
+    """Lee una cabecera HTTP de la respuesta si existe, o devuelve None."""
+    headers = getattr(respuesta, "headers", None)
+    if headers is None or not hasattr(headers, "get"):
+        return None
+    valor = headers.get(nombre)
+    if isinstance(valor, str) and valor.strip():
+        return valor.strip()
+    return None
+
+
+def _descargar_http(url, limite_bytes=LIMITE_BYTES_FEED, cabeceras_extra=None):
+    """Descarga una URL con soporte opcional de cabeceras condicionales.
+
+    Devuelve (datos, codigo_http, motivo, meta), donde `meta` contiene
+    `sin_cambios` (True ante HTTP 304), `etag` y `last_modified`.
     """
+    limite = LIMITE_BYTES_FEED if limite_bytes is None else limite_bytes
+    limite_texto = _texto_limite(limite)
+    cabeceras = dict(CABECERAS)
+    if cabeceras_extra:
+        cabeceras.update(cabeceras_extra)
+
     codigo = None
+    meta = {"sin_cambios": False, "etag": None, "last_modified": None}
     try:
-        peticion = urllib.request.Request(url, headers=CABECERAS)
+        peticion = urllib.request.Request(url, headers=cabeceras)
         # Pasamos bytes a feedparser para usar nuestro timeout y cabecera.
         with urllib.request.urlopen(peticion, timeout=15) as respuesta:
             codigo = getattr(respuesta, "status", None)
+            meta["etag"] = _cabecera_respuesta(respuesta, "ETag")
+            meta["last_modified"] = _cabecera_respuesta(
+                respuesta, "Last-Modified"
+            )
             # Se lee un byte de más para saber si se supera el límite sin
             # traer a memoria el resto de la respuesta.
-            datos = respuesta.read(LIMITE_BYTES_FEED + 1)
+            datos = respuesta.read(limite + 1)
     except urllib.error.HTTPError as error:
-        return None, error.code, f"HTTP {error.code}: {error.reason}"
+        if error.code == 304 and cabeceras_extra:
+            meta["sin_cambios"] = True
+            meta["etag"] = _cabecera_respuesta(error, "ETag")
+            meta["last_modified"] = _cabecera_respuesta(
+                error, "Last-Modified"
+            )
+            return None, 304, None, meta
+        return None, error.code, f"HTTP {error.code}: {error.reason}", meta
     except urllib.error.URLError as error:
         if isinstance(error.reason, TimeoutError):
-            return None, codigo, "Timeout de 15 segundos."
-        return None, codigo, f"Error de conexión: {error.reason}"
+            return None, codigo, "Timeout de 15 segundos.", meta
+        return None, codigo, f"Error de conexión: {error.reason}", meta
     except TimeoutError:
-        return None, codigo, "Timeout de 15 segundos."
+        return None, codigo, "Timeout de 15 segundos.", meta
     except OSError as error:
-        return None, codigo, f"Error de red: {error}"
+        return None, codigo, f"Error de red: {error}", meta
     except Exception as error:
-        return None, codigo, f"Error inesperado al descargar: {error}"
+        return None, codigo, f"Error inesperado al descargar: {error}", meta
 
-    if len(datos) > LIMITE_BYTES_FEED:
-        return None, codigo, f"La respuesta supera el límite de {_LIMITE_TEXTO}."
+    if len(datos) > limite:
+        return None, codigo, f"La respuesta supera el límite de {limite_texto}.", meta
 
     # Algunos servidores envían gzip sin que lo hayamos pedido.
     if datos[:2] == b"\x1f\x8b":
@@ -103,35 +137,37 @@ def descargar_datos(url):
             # Se limita también lo descomprimido: un archivo pequeño podría
             # expandirse a cientos de MB.
             descompresor = zlib.decompressobj(wbits=31)
-            descomprimidos = descompresor.decompress(
-                datos, LIMITE_BYTES_FEED + 1
-            )
-            if len(descomprimidos) > LIMITE_BYTES_FEED:
+            descomprimidos = descompresor.decompress(datos, limite + 1)
+            if len(descomprimidos) > limite:
                 return None, codigo, (
                     "La respuesta descomprimida supera el límite de "
-                    f"{_LIMITE_TEXTO}."
-                )
+                    f"{limite_texto}."
+                ), meta
             if not descompresor.eof:
                 raise EOFError("el archivo gzip está incompleto")
             datos = descomprimidos
         except Exception as error:
             return None, codigo, (
                 f"No se pudo descomprimir la respuesta gzip: {error}"
-            )
+            ), meta
 
-    return datos, codigo, None
+    return datos, codigo, None, meta
 
 
-def descargar_feed(url):
-    """Descarga y analiza un feed.
+def descargar_datos(url, limite_bytes=LIMITE_BYTES_FEED):
+    """Descarga una URL y devuelve sus bytes ya descomprimidos.
 
-    Devuelve (feed, None) si hay entradas utilizables o (None, motivo) si
-    falla la red, la descarga o el análisis. bozo=1 con entradas es válido.
+    Devuelve (datos, codigo_http, motivo): `motivo` es None si todo fue bien,
+    y entonces `datos` son los bytes. La usan el radar (descargar_feed),
+    comprobar_feeds.py y resultados.py, para compartir timeout, User-Agent,
+    límite de tamaño y descompresión gzip acotada.
     """
-    datos, _, motivo = descargar_datos(url)
-    if motivo:
-        return None, motivo
+    datos, codigo, motivo, _meta = _descargar_http(url, limite_bytes=limite_bytes)
+    return datos, codigo, motivo
 
+
+def _analizar_feed_bytes(datos):
+    """Analiza bytes descargados con feedparser aplicando la regla de bozo."""
     try:
         feed = feedparser.parse(datos)
     except Exception as error:
@@ -146,6 +182,39 @@ def descargar_feed(url):
         return None, "el feed no contiene entradas utilizables."
 
     return feed, None
+
+
+def descargar_feed(url):
+    """Descarga y analiza un feed.
+
+    Devuelve (feed, None) si hay entradas utilizables o (None, motivo) si
+    falla la red, la descarga o el análisis. bozo=1 con entradas es válido.
+    """
+    datos, _, motivo = descargar_datos(url)
+    if motivo:
+        return None, motivo
+    return _analizar_feed_bytes(datos)
+
+
+def descargar_feed_condicional(url, etag=None, last_modified=None):
+    """Descarga y analiza un feed usando ETag / Last-Modified si se pasan.
+
+    Devuelve (feed, motivo, meta). Ante HTTP 304 Not Modified devuelve
+    (None, None, {"sin_cambios": True, ...}) sin descargar ni parsear el XML.
+    """
+    extras = {}
+    if etag:
+        extras["If-None-Match"] = etag
+    if last_modified:
+        extras["If-Modified-Since"] = last_modified
+
+    datos, _, motivo, meta = _descargar_http(url, cabeceras_extra=extras or None)
+    if meta["sin_cambios"]:
+        return None, None, meta
+    if motivo:
+        return None, motivo, meta
+    feed, motivo_parse = _analizar_feed_bytes(datos)
+    return feed, motivo_parse, meta
 
 
 def fecha_utc(entrada):
@@ -874,10 +943,14 @@ def clave_enlace(url):
     Devuelve None si no hay enlace real (vacío o el marcador SIN_ENLACE): así
     no se compara ni se guarda como clave de duplicado.
     """
-    if not url or not url.strip() or url == SIN_ENLACE:
+    if not isinstance(url, str) or not url.strip() or url == SIN_ENLACE:
         return None
 
-    partes = urllib.parse.urlsplit(url)
+    try:
+        partes = urllib.parse.urlsplit(url)
+    except ValueError:
+        # Una URL mal formada en un feed no debe interrumpir el radar.
+        return None
     parametros = urllib.parse.parse_qsl(partes.query, keep_blank_values=True)
 
     limpios = []
@@ -917,13 +990,17 @@ def clave_titulo(titulo):
 # palabras corrientes y se conservan nombres propios y términos concretos.
 LONGITUD_MINIMA_PALABRA_CLAVE = 6
 
-# Palabras largas pero poco informativas: conectores y términos de competición
-# que aparecen en historias distintas ("Nations League", "Premier League").
+# Palabras largas pero poco informativas: conectores, términos de competición y
+# vocabulario genérico de relleno que aparecen en historias distintas.
 _PALABRAS_VACIAS = frozenset(
     {
         # español
         "aunque", "contra", "cuando", "despues", "donde", "durante",
         "mientras", "porque", "tambien",
+        # relleno genérico (evita emparejar dos noticias distintas de un mismo club/empresa)
+        "derrota", "empresa", "entrenador", "equipo", "estreno",
+        "jugador", "modelo", "partido", "sistema", "temporada",
+        "usuario", "version", "victoria",
         # inglés
         "against", "because", "before", "between", "during", "should",
         "through", "which", "would",
@@ -931,6 +1008,20 @@ _PALABRAS_VACIAS = frozenset(
         "champion", "league", "nation", "premier",
     }
 )
+
+# Entidades, jugadores y siglas clave de menos de 6 letras que sí identifican
+# una historia en las categorías del radar (sin bajar el umbral general a 4-5).
+_PALABRAS_CORTAS_CLAVE = frozenset(
+    {
+        "acb", "apple", "betis", "curry", "dax", "fifa", "gpt", "gta",
+        "ibex", "inter", "llm", "luka", "messi", "milan", "musk", "nba",
+        "ps5", "sony", "steam", "trump", "uefa", "var", "xbox",
+    }
+)
+
+# Consonantes que en español forman plural añadiendo "-es" (lesiones -> lesion,
+# jugadores -> jugador, millones -> millon, ciudades -> ciudad).
+_CONSONANTES_PLURAL_ES = frozenset({"d", "j", "l", "n", "r", "z"})
 
 
 # Los números también identifican una historia ("20.000 puntos", "1.286 euros"):
@@ -945,7 +1036,8 @@ def palabras_clave(titulo):
     """Devuelve las palabras distintivas de un título, como conjunto.
 
     Se pasan a minúsculas y sin tildes, se queda solo con letras y números, se
-    recorta la 's' final (plural) y se descartan las palabras cortas y las de
+    recortan plurales simples ('-es' tras consonante en español y '-s' final) y
+    se descartan las palabras cortas (salvo _PALABRAS_CORTAS_CLAVE) y las de
     _PALABRAS_VACIAS. Los números se unen sin separador de millares
     ("20.000" -> "20000") y cuentan si tienen DIGITOS_MINIMOS_NUMERO_CLAVE o
     más dígitos y no son un año.
@@ -967,8 +1059,19 @@ def palabras_clave(titulo):
                 palabras.add(palabra)
             continue
 
-        if len(palabra) > 4 and palabra.endswith("s"):
+        if palabra in _PALABRAS_CORTAS_CLAVE:
+            palabras.add(palabra)
+            continue
+
+        if (
+            len(palabra) >= 7
+            and palabra.endswith("es")
+            and palabra[-3] in _CONSONANTES_PLURAL_ES
+        ):
+            palabra = palabra[:-2]
+        elif len(palabra) > 4 and palabra.endswith("s"):
             palabra = palabra[:-1]
+
         if (
             len(palabra) < LONGITUD_MINIMA_PALABRA_CLAVE
             or palabra in _PALABRAS_VACIAS

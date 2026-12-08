@@ -29,6 +29,10 @@ class TestClaves(unittest.TestCase):
         self.assertIsNone(fuentes.clave_enlace("   "))
         self.assertIsNone(fuentes.clave_enlace(None))
 
+    def test_url_malformada_no_lanza_error_y_no_tiene_clave(self):
+        self.assertIsNone(fuentes.clave_enlace("https://[roto"))
+        self.assertIsNone(fuentes.clave_enlace("http://[::1"))
+
     def test_marcador_de_titulo_no_tiene_clave(self):
         self.assertIsNone(fuentes.clave_titulo(fuentes.SIN_TITULO))
         self.assertIsNone(fuentes.clave_titulo(""))

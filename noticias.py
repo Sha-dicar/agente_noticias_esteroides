@@ -1,13 +1,16 @@
 """Agente personal de noticias: radar por categorías y búsqueda por temas."""
 
 import argparse
-import json
+import concurrent.futures
 import sys
 import time
 import urllib.parse
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
 import baloncesto
+import cache_feeds
+import configuracion
+import deduplicacion
 import efemerides
 import formato_telegram
 import fuentes
@@ -18,6 +21,29 @@ import seguidos
 import telegram_envio
 import telegram_texto
 import tendencias
+from configuracion import (
+    ORDENES_TEMAS,
+    ORDEN_TEMAS_POR_DEFECTO,
+    TIPOS_FUENTE,
+    cargar_config,
+    validar_config,
+    validar_fuente,
+)
+from deduplicacion import (
+    COBERTURA_MINIMA_ENTRE_CATEGORIAS,
+    HORAS_MISMA_HISTORIA,
+    HOST_GOOGLE_NEWS,
+    PALABRAS_MISMA_HISTORIA,
+    _clave_repetida,
+    _cobertura_para,
+    _comparten_historia,
+    _descarte,
+    _medio,
+    _misma_historia_noticias,
+    _pareja_de,
+    misma_historia,
+    quitar_duplicadas,
+)
 from descripciones import limpiar_descripcion_noticia
 from filtros import (
     coincide_titulo_o_medio,
@@ -25,10 +51,12 @@ from filtros import (
     motivo_descarte_contenido,
 )
 from presentacion import (
+    DIAS_FUENTE_DORMIDA,
     hace_cuanto,
     mostrar_avisos,
     mostrar_descartes,
     mostrar_descripcion,
+    mostrar_dormidas,
     mostrar_radar,
     recortar,
 )
@@ -53,11 +81,6 @@ def construir_url(tema):
 TEMAS_MAX_POR_DEFECTO = 2
 CANDIDATAS_TEMAS = 10
 NOMBRE_FUENTE_TEMAS = "Google News (temas)"
-
-# Orden de las noticias de temas: "relevancia" conserva el del feed de Google
-# News y "fecha" las ordena por fecha, de la más reciente a la más antigua.
-ORDENES_TEMAS = ("relevancia", "fecha")
-ORDEN_TEMAS_POR_DEFECTO = "relevancia"
 
 # Si Google News responde 429 (demasiadas peticiones), se espera esto y se
 # reintenta una sola vez; si vuelve a fallar, es un aviso como cualquier fuente.
@@ -201,483 +224,23 @@ def procesar_tema(tema, dias, maximo, max_descripcion):
     mostrar_noticias(noticias[:maximo], max_descripcion)
 
 
-def cargar_config(ruta):
-    """Lee el JSON de configuración; devuelve el objeto o None si falla."""
-    try:
-        with open(ruta, encoding="utf-8") as archivo:
-            datos = json.load(archivo)
-    except FileNotFoundError:
-        print(f"No se encontró el archivo de configuración '{ruta}'.")
-        return None
-    except json.JSONDecodeError as error:
-        print(f"El archivo de configuración '{ruta}' no es un JSON válido: {error}.")
-        return None
-    except OSError as error:
-        print(f"No se pudo leer el archivo de configuración '{ruta}': {error}")
-        return None
-
-    if not isinstance(datos, dict):
-        print(f"El archivo de configuración '{ruta}' debe ser un objeto JSON.")
-        return None
-
-    return datos
-
-
-# Tipos de fuente que acepta la configuración.
-TIPOS_FUENTE = ("actualidad", "analisis", "novedades", "aprender")
-
-
-def validar_fuente(fuente):
-    """Devuelve None si la fuente es válida o un texto con el problema."""
-    if not isinstance(fuente, dict):
-        return "debe ser un objeto JSON"
-
-    for campo in ("nombre", "url", "idioma", "tipo"):
-        valor = fuente.get(campo)
-        if not isinstance(valor, str) or not valor.strip():
-            return f'debe tener "{campo}" como texto no vacío'
-
-    nombre = fuente["nombre"]
-
-    # Solo se comprueba el prefijo: es una validación sencilla, no una
-    # comprobación completa de la URL.
-    if not fuente["url"].strip().lower().startswith(("http://", "https://")):
-        return (
-            f'en la fuente "{nombre}", "url" debe empezar por http:// '
-            "o https://"
-        )
-
-    if fuente["tipo"] not in TIPOS_FUENTE:
-        return (
-            f'en la fuente "{nombre}", "tipo" debe ser uno de: '
-            + ", ".join(TIPOS_FUENTE)
-        )
-
-    # "max" es opcional. bool es subclase de int en Python, así que hay que
-    # rechazarlo de forma explícita antes de comprobar el tipo entero.
-    if "max" in fuente:
-        maximo = fuente["max"]
-        if (
-            isinstance(maximo, bool)
-            or not isinstance(maximo, int)
-            or maximo <= 0
-        ):
-            return (
-                f'en la fuente "{nombre}", "max" debe ser un entero '
-                "mayor que cero"
-            )
-
-    # "excluir" es opcional; si existe, debe ser una lista de textos no vacíos.
-    # Una lista vacía es válida y no excluye nada.
-    if "excluir" in fuente:
-        textos = fuente["excluir"]
-        if not isinstance(textos, list) or any(
-            not isinstance(texto, str) or not texto.strip()
-            for texto in textos
-        ):
-            return (
-                f'en la fuente "{nombre}", "excluir" debe ser una lista '
-                "de textos no vacíos"
-            )
-
-    return None
-
-
-def validar_config(datos, ruta):
-    """Valida el formato nuevo y devuelve el diccionario de categorías."""
-    categorias = datos.get("categorias")
-    if not isinstance(categorias, dict) or not categorias:
-        print(
-            f"El archivo de configuración '{ruta}' debe contener un objeto "
-            'no vacío en "categorias".'
-        )
-        return None
-
-    for categoria_id, categoria in categorias.items():
-        if not isinstance(categoria, dict):
-            print(
-                f"En '{ruta}', la categoría '{categoria_id}' debe ser un "
-                "objeto JSON."
-            )
-            return None
-
-        titulo = categoria.get("titulo")
-        if not isinstance(titulo, str) or not titulo.strip():
-            print(
-                f"En '{ruta}', la categoría '{categoria_id}' debe tener "
-                '"titulo" como texto no vacío.'
-            )
-            return None
-
-        if "max" in categoria:
-            maximo = categoria["max"]
-            if (
-                isinstance(maximo, bool)
-                or not isinstance(maximo, int)
-                or maximo <= 0
-            ):
-                print(
-                    f"En '{ruta}', la categoría '{categoria_id}' debe tener "
-                    '"max" como un entero mayor que cero.'
-                )
-                return None
-
-        # "temas_excluir" es opcional y se valida igual que "excluir" de las
-        # fuentes: una lista (puede ser vacía) de textos no vacíos.
-        if "temas_excluir" in categoria:
-            textos = categoria["temas_excluir"]
-            if not isinstance(textos, list) or any(
-                not isinstance(texto, str) or not texto.strip()
-                for texto in textos
-            ):
-                print(
-                    f"En '{ruta}', la categoría '{categoria_id}' debe tener "
-                    '"temas_excluir" como una lista de textos no vacíos.'
-                )
-                return None
-
-        if "temas_orden" in categoria:
-            if categoria["temas_orden"] not in ORDENES_TEMAS:
-                print(
-                    f"En '{ruta}', la categoría '{categoria_id}' debe tener "
-                    '"temas_orden" como "relevancia" o "fecha".'
-                )
-                return None
-
-        if "temas_max" in categoria:
-            maximo_temas = categoria["temas_max"]
-            if (
-                isinstance(maximo_temas, bool)
-                or not isinstance(maximo_temas, int)
-                or maximo_temas <= 0
-            ):
-                print(
-                    f"En '{ruta}', la categoría '{categoria_id}' debe tener "
-                    '"temas_max" como un entero mayor que cero.'
-                )
-                return None
-
-        temas = categoria.get("temas")
-        if temas is not None and (
-            not isinstance(temas, list)
-            or any(
-                not isinstance(tema, str) or not tema.strip() for tema in temas
-            )
-        ):
-            print(
-                f"En '{ruta}', \"temas\" de la categoría '{categoria_id}' "
-                "debe ser una lista de textos no vacíos."
-            )
-            return None
-
-        # Una categoría puede no tener feeds directos ("fuentes": []) si tiene
-        # temas: entonces todas sus noticias salen de Google News.
-        lista_fuentes = categoria.get("fuentes")
-        if not isinstance(lista_fuentes, list) or (
-            not lista_fuentes and not temas
-        ):
-            print(
-                f"En '{ruta}', la categoría '{categoria_id}' debe tener una "
-                'lista no vacía en "fuentes" (o una lista vacía y "temas").'
-            )
-            return None
-
-        for indice, fuente in enumerate(lista_fuentes, start=1):
-            problema = validar_fuente(fuente)
-            if problema:
-                # Si ya conocemos el nombre, lo usamos para que el mensaje
-                # identifique la fuente aunque no sea la primera de la lista.
-                nombre = fuente.get("nombre") if isinstance(fuente, dict) else None
-                if isinstance(nombre, str) and nombre.strip():
-                    print(
-                        f"En '{ruta}', categoría '{categoria_id}': "
-                        f"{problema}."
-                    )
-                else:
-                    print(
-                        f"En '{ruta}', la fuente {indice} de la categoría "
-                        f"'{categoria_id}' {problema}."
-                    )
-                return None
-
-    return categorias
-
-
-def _clave_repetida(clave, *conjuntos):
-    """Indica si una clave real está en algún conjunto.
-
-    Una clave None (enlace o título que es solo un marcador) nunca cuenta como
-    repetida, para no tratar como iguales todas las noticias sin enlace.
-    """
-    return clave is not None and any(clave in conjunto for conjunto in conjuntos)
-
-
-def _pareja_de(clave, *mapas):
-    """Devuelve la noticia asociada a una clave en el primer diccionario que la
-    tenga, o None (por ejemplo, si el mapa es un simple conjunto de claves)."""
-    if clave is None:
-        return None
-    for mapa in mapas:
-        if isinstance(mapa, dict) and clave in mapa:
-            return mapa[clave]
-    return None
-
-
-def _descarte(motivo, noticia, pareja):
-    """Describe una noticia descartada y con cuál coincidió (None si no se sabe).
-
-    `pareja` es una noticia o cualquier diccionario con "titulo" y "fuente".
-    """
-    return {
-        "motivo": motivo,
-        "titulo": noticia["titulo"],
-        "fuente": noticia["fuente"],
-        "coincide_titulo": pareja.get("titulo") if pareja else None,
-        "coincide_fuente": pareja.get("fuente") if pareja else None,
-        "coincide_categoria": pareja.get("categoria") if pareja else None,
-    }
-
-
-def quitar_duplicadas(noticias, enlaces_vistos, titulos_vistos, descartes=None):
-    """Quita duplicados por enlace o título, conservando el orden.
-
-    No modifica los sets recibidos: solo marca como vistas las noticias que
-    se van a mostrar. Dentro de la propia lista también se deduplica.
-
-    Si se pasa la lista `descartes`, se añade a ella cada noticia quitada con
-    la noticia con la que coincidió (solo para --detalle).
-    """
-    unicas = []
-    enlaces_locales = {}
-    titulos_locales = {}
-
-    for noticia in noticias:
-        enlace = fuentes.clave_enlace(noticia["enlace"])
-        titulo = fuentes.clave_titulo(noticia["titulo"])
-
-        if (
-            _clave_repetida(enlace, enlaces_vistos, enlaces_locales)
-            or _clave_repetida(titulo, titulos_vistos, titulos_locales)
-        ):
-            if descartes is not None:
-                pareja = _pareja_de(
-                    enlace, enlaces_locales, enlaces_vistos
-                ) or _pareja_de(titulo, titulos_locales, titulos_vistos)
-                descartes.append(_descarte("duplicada", noticia, pareja))
-            continue
-
-        if enlace is not None:
-            enlaces_locales[enlace] = noticia
-        if titulo is not None:
-            titulos_locales[titulo] = noticia
-        unicas.append(noticia)
-
-    return unicas
-
-
-# Dos noticias de medios distintos cuentan como "la misma historia" si sus
-# titulares comparten al menos estas palabras distintivas (ver
-# fuentes.palabras_clave) y se publicaron con menos de estas horas de
-# diferencia. Es un método sencillo y deliberadamente generoso: puede agrupar
-# noticias parecidas pero distintas, a cambio de no repetir sagas.
-PALABRAS_MISMA_HISTORIA = 2
-HORAS_MISMA_HISTORIA = 48
-
-# Entre categorías distintas se exige además que las palabras compartidas sean
-# al menos esta fracción de las palabras distintivas del titular que menos
-# tiene. Evita agrupar, por ejemplo, fútbol y baloncesto por vocabulario
-# genérico ("resumen", "resultado"). Dentro de una categoría no se exige.
-COBERTURA_MINIMA_ENTRE_CATEGORIAS = 0.6
-
-
-HOST_GOOGLE_NEWS = "news.google.com"
-
-
-def _medio(enlace, fuente):
-    """Identifica el medio por el host del enlace (sin 'www.').
-
-    Si no hay enlace usable, o si el host es el de Google News (donde todas las
-    noticias comparten host), se usa el nombre de la fuente, que en las noticias
-    de Google News es el medio real. El nombre se compara sin distinguir
-    mayúsculas ni espacios repetidos.
-    """
-    # Un valor que no es texto (por ejemplo, en un historial corrupto) se trata
-    # como si no hubiera enlace.
-    if not isinstance(enlace, str):
-        enlace = ""
-    try:
-        host = urllib.parse.urlsplit(enlace).hostname or ""
-    except ValueError:
-        host = ""
-    host = host.lower()
-    if host.startswith("www."):
-        host = host[4:]
-
-    if host and host != HOST_GOOGLE_NEWS:
-        return host
-
-    nombre = " ".join(str(fuente or "").split()).casefold()
-    return nombre or host
-
-
-def misma_historia(
-    titulo_a, medio_a, titulo_b, medio_b, cobertura_minima=0.0
-):
-    """Indica si dos titulares de medios distintos cuentan la misma historia.
-
-    Dos noticias del mismo medio nunca se consideran la misma historia: un
-    medio puede publicar varias piezas sobre un mismo tema.
-
-    Si se indica `cobertura_minima`, las palabras compartidas deben ser al
-    menos esa fracción de las palabras distintivas del titular que menos tiene.
-    """
-    return _comparten_historia(
-        fuentes.palabras_clave(titulo_a),
-        medio_a,
-        fuentes.palabras_clave(titulo_b),
-        medio_b,
-        cobertura_minima,
-    )
-
-
-def _comparten_historia(
-    palabras_a, medio_a, palabras_b, medio_b, cobertura_minima=0.0
-):
-    """Igual que misma_historia, pero con las palabras ya calculadas."""
-    if medio_a and medio_a == medio_b:
-        return False
-
-    comunes = palabras_a & palabras_b
-    if len(comunes) < PALABRAS_MISMA_HISTORIA:
-        return False
-
-    if cobertura_minima:
-        menor = min(len(palabras_a), len(palabras_b))
-        return len(comunes) / menor >= cobertura_minima
-    return True
-
-
-def _cobertura_para(categoria_a, categoria_b):
-    """Cobertura mínima que se exige según sean o no de la misma categoría."""
-    if categoria_a == categoria_b:
-        return 0.0
-    return COBERTURA_MINIMA_ENTRE_CATEGORIAS
-
-
-def _misma_historia_noticias(noticia, otra):
-    """Compara dos noticias del radar: titular, medio y cercanía en el tiempo.
-
-    Si son de categorías distintas, se aplica la cobertura mínima.
-    """
-    if abs(noticia["fecha"] - otra["fecha"]) > HORAS_MISMA_HISTORIA * 3600:
-        return False
-    return misma_historia(
-        noticia["titulo"],
-        _medio(noticia["enlace"], noticia["fuente"]),
-        otra["titulo"],
-        _medio(otra["enlace"], otra["fuente"]),
-        _cobertura_para(noticia.get("categoria"), otra.get("categoria")),
-    )
-
-
-def _recientes_del_historial(registro, con_palabras=True):
-    """Prepara las entradas del historial vistas en las últimas
-    HORAS_MISMA_HISTORIA horas, en su orden, para compararlas.
-
-    De cada una se guardan, ya calculados, su medio y (si `con_palabras`) sus
-    palabras distintivas; sin ellas se calculan al comparar. Las entradas que no
-    son diccionarios o que no tienen una fecha válida en "visto" se ignoran.
-    """
-    limite = time.time() - HORAS_MISMA_HISTORIA * 3600
-    recientes = []
-
-    for entrada in registro["noticias"]:
-        if not isinstance(entrada, dict):
-            continue
-        try:
-            visto = datetime.fromisoformat(entrada["visto"])
-            if visto.tzinfo is None:
-                visto = visto.replace(tzinfo=timezone.utc)
-            if visto.timestamp() < limite:
-                continue
-        except (KeyError, TypeError, ValueError):
-            continue
-
-        recientes.append(
-            {
-                "entrada": entrada,
-                "palabras": (
-                    fuentes.palabras_clave(entrada.get("titulo") or "")
-                    if con_palabras
-                    else None
-                ),
-                "medio": _medio(entrada.get("clave_enlace"), entrada.get("fuente")),
-                "categoria": entrada.get("categoria"),
-            }
-        )
-
-    return recientes
-
-
 def preparar_indice_historial(registro):
-    """Prepara, una sola vez por ejecución, lo necesario para comparar cada
-    noticia con el historial sin recorrerlo entero cada vez.
-
-    Devuelve los conjuntos de claves de enlace y título (para historial.
-    esta_vista) y la lista de entradas recientes (para historia_ya_entregada).
-    No modifica el registro ni su formato en disco.
-    """
-    indice = historial.crear_indice(registro)
-    indice["recientes"] = _recientes_del_historial(registro)
-    return indice
+    """Delega en deduplicacion pasando el reloj actual (compatible con mocks)."""
+    return deduplicacion.preparar_indice_historial(registro, ahora=time.time())
 
 
 def historia_ya_entregada(noticia, registro, indice=None):
-    """Indica si el historial ya contiene la misma historia, de cualquier
-    categoría.
-
-    Solo se miran las entradas vistas en las últimas HORAS_MISMA_HISTORIA horas.
-    Sin esto, la noticia descartada por repetir la historia de otra volvería a
-    salir en la ejecución siguiente, cuando la otra ya figura como vista. Si la
-    entrada es de otra categoría se aplica la cobertura mínima.
-
-    `indice` es el resultado de preparar_indice_historial; sin él se prepara
-    en cada llamada, con el mismo resultado pero más despacio.
-    """
-    return _entrada_misma_historia(noticia, registro, indice) is not None
+    """Delega en deduplicacion pasando el reloj actual (compatible con mocks)."""
+    return deduplicacion.historia_ya_entregada(
+        noticia, registro, indice, ahora=time.time()
+    )
 
 
 def _entrada_misma_historia(noticia, registro, indice=None):
-    """Devuelve la entrada del historial que cuenta la misma historia, o None."""
-    if not registro:
-        return None
-
-    if indice is not None:
-        recientes = indice["recientes"]
-    else:
-        # Sin índice, las palabras de cada entrada se calculan al comparar.
-        recientes = _recientes_del_historial(registro, con_palabras=False)
-
-    palabras = fuentes.palabras_clave(noticia["titulo"])
-    medio = _medio(noticia["enlace"], noticia["fuente"])
-    categoria = noticia.get("categoria")
-
-    for reciente in recientes:
-        palabras_entrada = reciente["palabras"]
-        if palabras_entrada is None:
-            palabras_entrada = fuentes.palabras_clave(
-                reciente["entrada"].get("titulo") or ""
-            )
-        if _comparten_historia(
-            palabras,
-            medio,
-            palabras_entrada,
-            reciente["medio"],
-            _cobertura_para(categoria, reciente["categoria"]),
-        ):
-            return reciente["entrada"]
-
-    return None
+    """Delega en deduplicacion pasando el reloj actual (compatible con mocks)."""
+    return deduplicacion._entrada_misma_historia(
+        noticia, registro, indice, ahora=time.time()
+    )
 
 
 def repartir_por_turnos(
@@ -854,25 +417,39 @@ def texto_efemeride_de_hoy(hoy=None, descargar=None):
 
 
 def ejecutar_porra(argumentos, credenciales, hoy=None, descargar=None):
-    """Cierra las encuestas anteriores, manda el resumen y abre las de hoy.
+    """Gestiona la porra semanal: cierra terminados, resume y abre la semana.
 
-    Solo habla con Telegram con --telegram; en simulación y en terminal
-    muestra lo que haría. Los fallos son avisos. Devuelve False solo si no se
-    pudo guardar el estado (las encuestas enviadas quedarían sin cerrar).
+    - Martes a domingo: cierra partidos de días anteriores y manda mini-resumen
+      si hubo resultados.
+    - Lunes (o primer día disponible si falló el lunes): cierra los del domingo,
+      manda el Balance Semanal + acumulado de temporada en 3 temáticas
+      (Euroliga, Premier League y Resto) y abre todas las encuestas de la semana.
+
+    Solo habla con Telegram con --telegram; en simulación y en terminal muestra
+    lo que haría. Los fallos son avisos. Devuelve False solo si no se pudo
+    guardar el estado (las encuestas enviadas quedarían sin cerrar).
     """
     if hoy is None:
         hoy = datetime.now().date()
     argumentos_descarga = {} if descargar is None else {"descargar": descargar}
     estado, aviso = porra.cargar(argumentos.porra_archivo)
     avisos = [aviso] if aviso else []
-    partidos, avisos_partidos = porra.partidos_de_hoy(hoy, **argumentos_descarga)
-    avisos.extend(avisos_partidos)
+
+    forzar = bool(getattr(argumentos, "porra_forzar_apertura", False))
+    toca_abrir = porra.debe_abrir_semana(estado, hoy, forzar=forzar)
+    partidos = []
+    avisos_partidos = []
+    if toca_abrir:
+        partidos, avisos_partidos = porra.partidos_de_la_semana(
+            hoy, **argumentos_descarga
+        )
+        avisos.extend(avisos_partidos)
 
     if not argumentos.telegram:
         for aviso in avisos:
             print(f"Aviso: {aviso}")
         print()
-        print(porra.texto_simulacion(estado, partidos, hoy))
+        print(porra.texto_simulacion(estado, partidos, hoy, toca_abrir=toca_abrir))
         return True
 
     def cerrar(message_id):
@@ -883,18 +460,71 @@ def ejecutar_porra(argumentos, credenciales, hoy=None, descargar=None):
         time.sleep(1.1)
         return telegram_envio.enviar_encuesta(pregunta, opciones, credenciales)
 
-    lineas, avisos_cierre = porra.cerrar_pendientes(
+    cerrados, avisos_cierre = porra.cerrar_pendientes(
         estado, hoy, cerrar, **argumentos_descarga
     )
     avisos.extend(avisos_cierre)
-    resumen = porra.formatear_resumen(lineas, estado)
+
+    semana_hoy = porra.semana_iso(hoy)
+    semana_previa = estado.get("semana_actual")
+    es_cierre_semanal = (
+        toca_abrir
+        and semana_previa is not None
+        and semana_previa.get("semana") != semana_hoy
+        and bool(semana_previa.get("resultados"))
+    )
+
+    if es_cierre_semanal:
+        resumen = porra.formatear_balance_semanal(
+            semana_previa, estado, cerrados_hoy=cerrados
+        )
+    else:
+        resumen = porra.formatear_resumen_diario(cerrados, estado)
+
     if resumen:
         try:
             telegram_envio.enviar_mensaje(resumen, credenciales, silencioso=True)
             print("Resumen de la porra enviado")
         except telegram_envio.ErrorTelegram as error:
             avisos.append(f"Porra: no se pudo enviar el resumen ({error})")
-    avisos.extend(porra.abrir_encuestas(estado, partidos, enviar, hoy))
+
+    if toca_abrir:
+        if es_cierre_semanal or estado.get("semana_actual") is None or (
+            estado["semana_actual"].get("semana") != semana_hoy
+        ):
+            lunes, domingo = porra.rango_semana(hoy)
+            estado["semana_actual"] = {
+                "semana": semana_hoy,
+                "inicio": lunes.isoformat(),
+                "fin": domingo.isoformat(),
+                "resultados": [],
+            }
+
+        ya_conocidos = {p.get("id") for p in estado["pendientes"]} | set(
+            estado.get("cerradas_ids") or []
+        )
+        nuevos = [p for p in partidos if p["id"] not in ya_conocidos]
+        avisos_apertura = []
+        if nuevos:
+            cabecera = porra.formatear_cabecera_apertura(nuevos, hoy)
+            if cabecera:
+                try:
+                    telegram_envio.enviar_mensaje(
+                        cabecera, credenciales, silencioso=True
+                    )
+                except telegram_envio.ErrorTelegram as error:
+                    avisos.append(
+                        f"Porra: no se pudo enviar la cabecera semanal ({error})"
+                    )
+            avisos_apertura = porra.abrir_encuestas(estado, nuevos, enviar, hoy)
+            avisos.extend(avisos_apertura)
+
+        # Solo marcamos la semana como abierta si no falló ninguna descarga ni
+        # envío: así, si falló una liga el lunes, el martes se rescata lo que
+        # faltó sin duplicar las encuestas ya enviadas.
+        if not avisos_partidos and not avisos_apertura:
+            estado["ultima_semana_abierta"] = semana_hoy
+
     print(f"Porra: {len(estado['pendientes'])} encuestas abiertas")
     for aviso in avisos:
         print(f"Aviso: {aviso}")
@@ -927,12 +557,6 @@ def anadir_mensaje_resultados(mensajes, texto, categoria="resultados"):
     return mensajes
 
 
-# Una fuente que descarga bien pero cuya entrada más reciente supera estos
-# días se considera "dormida" (por ejemplo, un feed congelado). Es solo un
-# aviso: no cuenta como error.
-DIAS_FUENTE_DORMIDA = 60
-
-
 def procesar_fuente(
     fuente,
     categoria,
@@ -942,6 +566,7 @@ def procesar_fuente(
     registro,
     detalle=False,
     indice=None,
+    cache_http=None,
 ):
     """Descarga una fuente y devuelve un diccionario con el resultado.
 
@@ -960,6 +585,9 @@ def procesar_fuente(
     `indice` es el resultado de preparar_indice_historial(registro); si hay
     historial y no se pasa, se prepara aquí. construir_radar lo prepara una
     sola vez y lo comparte entre todas las fuentes.
+
+    Si se pasa `cache_http` (ver cache_feeds.py), se envían If-None-Match e
+    If-Modified-Since; un HTTP 304 devuelve 0 noticias y sin error.
     """
     resultado = {
         "noticias": [],
@@ -976,7 +604,17 @@ def procesar_fuente(
     if detalle:
         resultado["descartes"] = descartes
 
-    feed, motivo = fuentes.descargar_feed(fuente["url"])
+    if cache_http is not None:
+        etag, last_modified = cache_feeds.obtener(cache_http, fuente["url"])
+        feed, motivo, meta = fuentes.descargar_feed_condicional(
+            fuente["url"], etag=etag, last_modified=last_modified
+        )
+        resultado["cache_meta"] = meta
+        if meta.get("sin_cambios"):
+            resultado["sin_cambios"] = True
+            return resultado
+    else:
+        feed, motivo = fuentes.descargar_feed(fuente["url"])
     if feed is None:
         resultado["motivo"] = motivo
         return resultado
@@ -1081,6 +719,70 @@ def procesar_fuente(
     return resultado
 
 
+# Concurrencia controlada por dominio al descargar feeds en el radar:
+# varios dominios distintos se descargan en paralelo, pero las peticiones al
+# mismo host siempre van en serie y espaciadas para no saturar servidores.
+TRABAJADORES_DESCARGA = 6
+PAUSA_POR_HOST = 1.0
+PAUSA_GOOGLE_NEWS = 2.0
+
+
+def _host_de_url(url):
+    """Devuelve el host en minúsculas (sin 'www.') para agrupar por servidor."""
+    if not isinstance(url, str):
+        return ""
+    try:
+        host = (urllib.parse.urlsplit(url).hostname or "").lower()
+    except ValueError:
+        return ""
+    if host.startswith("www."):
+        host = host[4:]
+    return host
+
+
+def _procesar_lote_host(
+    host, tareas, dias, max_fuente, registro, detalle, indice, cache_http=None
+):
+    """Descarga en orden todas las fuentes de un mismo host con pausa entre ellas.
+
+    Al agrupar por host y ejecutar un trabajador por dominio se evitan
+    peticiones simultáneas al mismo servidor sin necesidad de bloqueos, y se
+    conserva el orden determinista de consulta para cada dominio.
+    """
+    pausa = PAUSA_GOOGLE_NEWS if host == HOST_GOOGLE_NEWS else PAUSA_POR_HOST
+    resultados = {}
+    for posicion, (clave, categoria_id, fuente, es_temas) in enumerate(tareas):
+        if posicion:
+            time.sleep(pausa)
+        datos = procesar_fuente(
+            fuente,
+            categoria_id,
+            dias,
+            max_fuente,
+            limpiar_descripcion,
+            registro,
+            detalle=detalle,
+            indice=indice,
+            cache_http=cache_http,
+        )
+        if es_temas and _motivo_es_limite_de_peticiones(datos["motivo"]):
+            # Un único reintento tras una pausa; no cuenta como otra fuente.
+            time.sleep(ESPERA_REINTENTO_429)
+            datos = procesar_fuente(
+                fuente,
+                categoria_id,
+                dias,
+                max_fuente,
+                limpiar_descripcion,
+                registro,
+                detalle=detalle,
+                indice=indice,
+                cache_http=cache_http,
+            )
+        resultados[clave] = datos
+    return resultados
+
+
 def construir_radar(
     categorias,
     dias,
@@ -1089,6 +791,8 @@ def construir_radar(
     registro,
     usar_temas=True,
     detalle=False,
+    trabajadores=TRABAJADORES_DESCARGA,
+    cache_http=None,
 ):
     """Calcula el radar y devuelve los datos, sin imprimir ni guardar nada.
 
@@ -1096,6 +800,12 @@ def construir_radar(
     descripción de cada noticia se devuelve ya limpia (sin coletillas, título
     repetido ni texto vacío): el recorte a --descripcion es responsabilidad de
     la presentación.
+
+    Las descargas de distintos servidores se ejecutan en paralelo (hasta
+    `trabajadores` hilos), manteniendo las peticiones al mismo host en serie y
+    espaciadas (PAUSA_POR_HOST; PAUSA_GOOGLE_NEWS para Google News). El reparto
+    por turnos, la deduplicación, los avisos y las dormidas se ensamblan
+    después en el orden exacto de `config.json`.
 
     Si `usar_temas` es True, cada categoría con "temas" consulta además Google
     News. Esas noticias se añaden al final de la categoría, sin quitar huecos a
@@ -1108,7 +818,6 @@ def construir_radar(
     """
     total_fuentes = 0
     total_errores = 0
-    peticiones = 0
     # Diccionarios clave -> noticia (se usan como conjuntos de claves); así el
     # detalle sabe con qué noticia ya mostrada coincidió una duplicada.
     enlaces_mostrados = {}
@@ -1125,6 +834,86 @@ def construir_radar(
     if registro is not None:
         indice = preparar_indice_historial(registro)
 
+    # Fase 1: recoger todas las fuentes a consultar y agruparlas por host.
+    fuentes_temas_por_cat = {}
+    lotes_por_host = {}
+    for categoria_id, categoria in categorias.items():
+        for idx_fuente, fuente in enumerate(categoria["fuentes"]):
+            clave = (categoria_id, "fuente", idx_fuente)
+            host = _host_de_url(fuente["url"])
+            lotes_por_host.setdefault(host, []).append(
+                (clave, categoria_id, fuente, False)
+            )
+            total_fuentes += 1
+
+        fuente_temas = fuente_de_temas(categoria) if usar_temas else None
+        fuentes_temas_por_cat[categoria_id] = fuente_temas
+        if fuente_temas is not None:
+            clave = (categoria_id, "temas", 0)
+            host = _host_de_url(fuente_temas["url"])
+            lotes_por_host.setdefault(host, []).append(
+                (clave, categoria_id, fuente_temas, True)
+            )
+            total_fuentes += 1
+
+    datos_por_tarea = {}
+    if trabajadores <= 1 or len(lotes_por_host) <= 1:
+        for host, tareas in lotes_por_host.items():
+            datos_por_tarea.update(
+                _procesar_lote_host(
+                    host,
+                    tareas,
+                    dias,
+                    max_fuente,
+                    registro,
+                    detalle,
+                    indice,
+                    cache_http=cache_http,
+                )
+            )
+    else:
+        max_hilos = min(trabajadores, len(lotes_por_host))
+        with concurrent.futures.ThreadPoolExecutor(
+            max_workers=max_hilos
+        ) as ejecutor:
+            futuros = [
+                ejecutor.submit(
+                    _procesar_lote_host,
+                    host,
+                    tareas,
+                    dias,
+                    max_fuente,
+                    registro,
+                    detalle,
+                    indice,
+                    cache_http,
+                )
+                for host, tareas in lotes_por_host.items()
+            ]
+            for futuro in futuros:
+                datos_por_tarea.update(futuro.result())
+
+    # Actualizamos la caché HTTP en un solo hilo tras terminar las descargas.
+    if cache_http is not None:
+        cambio_cache = False
+        for tareas in lotes_por_host.values():
+            for clave, _cat, fuente, _es_temas in tareas:
+                datos = datos_por_tarea[clave]
+                meta = datos.get("cache_meta") or {}
+                if not datos["motivo"] and (
+                    meta.get("etag") or meta.get("last_modified")
+                ):
+                    if cache_feeds.actualizar(
+                        cache_http,
+                        fuente["url"],
+                        etag=meta.get("etag"),
+                        last_modified=meta.get("last_modified"),
+                    ):
+                        cambio_cache = True
+        if cambio_cache:
+            cache_http["_modificada"] = True
+
+    # Fase 2: ensamblar categorías en el orden exacto de config.json.
     for categoria_id, categoria in categorias.items():
         listas_fuente = []
         sin_fecha = 0
@@ -1136,23 +925,8 @@ def construir_radar(
         # None desactiva la recogida de descartes (comportamiento normal).
         descartes_entre_fuentes = descartes_categoria if detalle else None
 
-        for fuente in categoria["fuentes"]:
-            if peticiones:
-                # Espaciamos las peticiones para no saturar los servidores.
-                time.sleep(1)
-            peticiones += 1
-            total_fuentes += 1
-
-            datos = procesar_fuente(
-                fuente,
-                categoria_id,
-                dias,
-                max_fuente,
-                limpiar_descripcion,
-                registro,
-                detalle=detalle,
-                indice=indice,
-            )
+        for idx_fuente, fuente in enumerate(categoria["fuentes"]):
+            datos = datos_por_tarea[(categoria_id, "fuente", idx_fuente)]
             if datos["motivo"]:
                 total_errores += 1
                 avisos.append(
@@ -1189,36 +963,9 @@ def construir_radar(
         )
         duplicadas += entre_fuentes
 
-        fuente_temas = fuente_de_temas(categoria) if usar_temas else None
+        fuente_temas = fuentes_temas_por_cat[categoria_id]
         if fuente_temas is not None:
-            if peticiones:
-                time.sleep(1)
-            peticiones += 1
-            total_fuentes += 1
-
-            datos = procesar_fuente(
-                fuente_temas,
-                categoria_id,
-                dias,
-                max_fuente,
-                limpiar_descripcion,
-                registro,
-                detalle=detalle,
-                indice=indice,
-            )
-            if _motivo_es_limite_de_peticiones(datos["motivo"]):
-                # Un único reintento tras una pausa; no cuenta como otra fuente.
-                time.sleep(ESPERA_REINTENTO_429)
-                datos = procesar_fuente(
-                    fuente_temas,
-                    categoria_id,
-                    dias,
-                    max_fuente,
-                    limpiar_descripcion,
-                    registro,
-                    detalle=detalle,
-                    indice=indice,
-                )
+            datos = datos_por_tarea[(categoria_id, "temas", 0)]
             if datos["motivo"]:
                 total_errores += 1
                 avisos.append(
@@ -1290,20 +1037,6 @@ def construir_radar(
         # errores: no cuentan en "con_error" ni cambian el código de salida.
         "dormidas": dormidas,
     }
-
-
-def mostrar_dormidas(radar):
-    """Muestra las fuentes dormidas; no imprime nada si no hay ninguna."""
-    dormidas = radar.get("dormidas") or []
-    if not dormidas:
-        return
-
-    print(f"Fuentes sin publicar hace más de {DIAS_FUENTE_DORMIDA} días:")
-    for dormida in dormidas:
-        categoria = dormida.get("categoria") or "sin categoría"
-        fuente = dormida.get("fuente") or "sin nombre"
-        dias = dormida.get("dias")
-        print(f"- {categoria} / {fuente}: última entrada hace {dias} días.")
 
 
 def _todas_las_fuentes_fallaron(radar):
@@ -1424,6 +1157,22 @@ def main():
         help="ignora el historial y no lo guarda (solo modo radar)",
     )
     parser.add_argument(
+        "--cache-feeds",
+        dest="cache_feeds",
+        default=cache_feeds.RUTA_POR_DEFECTO,
+        metavar="RUTA",
+        help=(
+            "caché HTTP condicional (ETag/Last-Modified) de los feeds "
+            "(por defecto: datos/cache_feeds.json)"
+        ),
+    )
+    parser.add_argument(
+        "--sin-cache",
+        dest="sin_cache",
+        action="store_true",
+        help="desactiva la caché HTTP condicional de feeds (solo modo radar)",
+    )
+    parser.add_argument(
         "--sin-temas",
         dest="sin_temas",
         action="store_true",
@@ -1446,8 +1195,8 @@ def main():
         dest="resultados",
         action="store_true",
         help=(
-            "añade los resultados de ayer de LaLiga, Premier League y "
-            "Champions League (solo modo radar)"
+            "añade los resultados de ayer (LaLiga, Premier League, Champions, "
+            "selección española, Euroliga Real Madrid y NBA seguidos; solo modo radar)"
         ),
     )
     parser.add_argument(
@@ -1473,9 +1222,16 @@ def main():
         dest="porra",
         action="store_true",
         help=(
-            "cierra las encuestas de la porra de días anteriores y abre las "
-            "de los partidos de hoy (Champions y Real Madrid; solo modo radar)"
+            "porra semanal en 3 temáticas (Euroliga Real Madrid, Premier League "
+            "y Resto): cierra encuestas terminadas y abre la semana los lunes "
+            "(solo modo radar)"
         ),
+    )
+    parser.add_argument(
+        "--porra-forzar-apertura",
+        dest="porra_forzar_apertura",
+        action="store_true",
+        help="fuerza la comprobación de apertura semanal de la porra",
     )
     parser.add_argument(
         "--porra-archivo",
@@ -1581,13 +1337,23 @@ def main():
 
     if argumentos.sin_historial:
         registro = None
+        cache_http = None
     else:
         registro = historial.cargar(argumentos.historial)
+        cache_http = (
+            None
+            if argumentos.sin_cache
+            else cache_feeds.cargar(argumentos.cache_feeds)
+        )
 
     noticias_entregadas = None
     resultados = []
     porra_guardada = True
+    porra_fallo = False
     try:
+        extra_radar = (
+            {"cache_http": cache_http} if cache_http is not None else {}
+        )
         radar = construir_radar(
             categorias,
             argumentos.dias,
@@ -1596,6 +1362,7 @@ def main():
             registro,
             usar_temas=not argumentos.sin_temas,
             detalle=argumentos.detalle,
+            **extra_radar,
         )
         seguidos.marcar_radar(radar, mis_seguidos)
         if argumentos.telegram or argumentos.telegram_simular:
@@ -1686,16 +1453,23 @@ def main():
                 if texto_extra:
                     print()
                     print(resultados_futbol.texto_plano(texto_extra))
-        # La porra va al final: sus encuestas son mensajes aparte.
-        if argumentos.porra:
-            porra_guardada = ejecutar_porra(argumentos, credenciales)
     except Exception as error:
         print(f"Error inesperado durante el radar: {error}")
         return 1
 
+    # La porra se ejecuta aislada del radar: si lanza un error inesperado tras
+    # haberse enviado las noticias, el historial se sigue guardando igualmente
+    # para no repetirlas en la ejecución siguiente.
+    if argumentos.porra:
+        try:
+            porra_guardada = ejecutar_porra(argumentos, credenciales)
+        except Exception as error:
+            print(f"Error inesperado en la porra: {error}")
+            porra_fallo = True
+
     # La simulación no registra ni guarda el historial.
     if argumentos.telegram_simular:
-        return 0
+        return 1 if porra_fallo else 0
 
     # Por Telegram solo se registran las noticias cuyos mensajes obligatorios
     # se entregaron todos. Si no se entregó ninguna, no hay nada que guardar.
@@ -1726,9 +1500,18 @@ def main():
                 "la ejecución se marcará como fallida."
             )
 
+    if (
+        cache_http is not None
+        and cache_http.pop("_modificada", False)
+        and not argumentos.no_guardar
+    ):
+        cache_feeds.guardar(cache_http, argumentos.cache_feeds)
+
     if argumentos.telegram and _hay_fallos_obligatorios(resultados):
         return 1
     if not guardado_correcto:
+        return 1
+    if porra_fallo:
         return 1
     if not porra_guardada:
         print("El estado de la porra no se pudo guardar; la ejecución se marcará como fallida.")

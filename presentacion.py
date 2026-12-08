@@ -12,6 +12,26 @@ from datetime import datetime
 import fuentes
 
 
+# Una fuente que descarga bien pero cuya entrada más reciente supera estos
+# días se considera "dormida" (por ejemplo, un feed congelado). Es solo un
+# aviso: no cuenta como error.
+DIAS_FUENTE_DORMIDA = 60
+
+
+def mostrar_dormidas(radar):
+    """Muestra las fuentes dormidas; no imprime nada si no hay ninguna."""
+    dormidas = radar.get("dormidas") or []
+    if not dormidas:
+        return
+
+    print(f"Fuentes sin publicar hace más de {DIAS_FUENTE_DORMIDA} días:")
+    for dormida in dormidas:
+        categoria = dormida.get("categoria") or "sin categoría"
+        fuente = dormida.get("fuente") or "sin nombre"
+        dias = dormida.get("dias")
+        print(f"- {categoria} / {fuente}: última entrada hace {dias} días.")
+
+
 def recortar(texto, limite):
     """Recorta en el último espacio antes del límite y añade '…'."""
     texto = " ".join(texto.split())

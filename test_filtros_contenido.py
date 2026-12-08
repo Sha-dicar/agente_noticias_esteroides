@@ -768,3 +768,54 @@ class TestFiltroPasatiempos(unittest.TestCase):
         for titulo in titulos:
             with self.subTest(titulo=titulo):
                 self.assertIsNone(self.motivo(titulo, "actualidad_finanzas"))
+
+
+class TestFiltrosDirectosYOfertasIndustria(unittest.TestCase):
+    def test_descarta_directos_en_deportes_y_actualidad(self):
+        casos = (
+            ("Real Madrid - Barcelona, en directo: resultado y goles", "futbol"),
+            ("Minuto a minuto del Madrid en Euroliga", "baloncesto"),
+            ("Directo: sesión del Ibex 35 hoy", "actualidad_finanzas"),
+            ("Premier League live blog: deadline day", "futbol"),
+        )
+        for titulo, categoria in casos:
+            with self.subTest(titulo=titulo):
+                self.assertEqual(
+                    noticias.motivo_descarte_contenido(
+                        crear_noticia(titulo, "https://example.com/n", categoria)
+                    ),
+                    "directo",
+                )
+
+    def test_no_descarta_directos_en_otras_categorias_ni_palabras_normales(self):
+        self.assertIsNone(
+            noticias.motivo_descarte_contenido(
+                crear_noticia(
+                    "Evento en directo de OpenAI para desarrolladores",
+                    "https://example.com/n",
+                    "ia_programacion",
+                )
+            )
+        )
+        self.assertIsNone(
+            noticias.motivo_descarte_contenido(
+                crear_noticia(
+                    "El Real Madrid apunta directo a la final",
+                    "https://example.com/n",
+                    "futbol",
+                )
+            )
+        )
+
+    def test_ofertas_de_compra_o_empleo_en_videojuegos_se_mantienen(self):
+        for titulo in (
+            "Tencent lanza una oferta de compra por el estudio británico",
+            "Una oferta de empleo en Naughty Dog revela su próximo proyecto",
+            "Oferta pública de adquisición sobre Bandai Namco",
+        ):
+            with self.subTest(titulo=titulo):
+                self.assertIsNone(motivo_videojuegos(titulo))
+
+    def test_guia_no_cruza_letras_de_como_y_donde(self):
+        self.assertIsNone(motivo_videojuegos("Cónde anuncia su nuevo juego"))
+        self.assertIsNone(motivo_videojuegos("Dómo se presenta en el Summer Game Fest"))
