@@ -131,7 +131,7 @@ class TestConfig(unittest.TestCase):
             self.assertEqual(self.por_url[url]["excluir"], excluir)
         self.assertEqual(
             self.categorias["futbol"]["temas_excluir"],
-            ["realmadrid.com", "Real Madrid CF", "LaLiga"],
+            ["realmadrid.com", "Real Madrid CF", "laliga.com"],
         )
         self.assertEqual(
             self.por_url["https://powerbi.microsoft.com/es-es/blog/feed/"]["idioma"],

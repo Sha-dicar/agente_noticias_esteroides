@@ -130,13 +130,15 @@ class TestExtraerTendencias(unittest.TestCase):
                 "500+",
                 noticia_xml("Mala", "javascript:alert(1)", "X"),
                 noticia_xml("Sin servidor", "https://", "X"),
-                noticia_xml("Buena", "https://ejemplo.es/buena", "Medio"),
+                noticia_xml("Con espacio", "https://ejemplo.es/mala ruta", "X"),
+                noticia_xml("Puerto roto", "https://ejemplo.es:abc/x", "X"),
+                noticia_xml("Buena &amp;quot;ok&amp;quot;", "https://ejemplo.es/buena", "Medio"),
             )
         )
 
         lista = tendencias.extraer_tendencias(datos)
 
-        self.assertEqual(lista[0]["noticia"]["titulo"], "Buena")
+        self.assertEqual(lista[0]["noticia"]["titulo"], 'Buena "ok"')
 
     def test_tendencia_sin_noticias_ni_trafico(self):
         lista = tendencias.extraer_tendencias(feed_xml(item_xml("sola", None)))
@@ -185,9 +187,15 @@ class TestElegirTendencias(unittest.TestCase):
         lista = [
             {"busqueda": "NBA", "trafico": 900, "noticia": None},
             {"busqueda": "nba", "trafico": 800, "noticia": None},
+            {"busqueda": "emiliano garcía-page", "trafico": 1000, "noticia": None},
+            {"busqueda": "emiliano garcia page", "trafico": 500, "noticia": None},
         ]
 
-        self.assertEqual(len(tendencias.elegir_tendencias(lista)), 1)
+        elegidas = tendencias.elegir_tendencias(lista)
+        self.assertEqual(
+            [t["busqueda"] for t in elegidas],
+            ["emiliano garcía-page", "NBA"],
+        )
 
 
 class TestFormato(unittest.TestCase):

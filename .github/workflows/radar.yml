@@ -356,6 +356,8 @@ jobs:
           print("")
           print("### Detalle del envío")
           print(f"- Mensajes enviados: `{enviados}` (fallidos: `{len(fallidos)}`)")
+          for item in fallidos[:15]:
+              print(f"  - {item}")
           print(f"- Fuentes con error: `{len(errores_fuentes)}`")
           for item in errores_fuentes[:15]:
               print(f"  {item}")

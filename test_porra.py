@@ -161,7 +161,7 @@ def pendiente_v2(
 
 
 class TestPartidosDeLaSemana(unittest.TestCase):
-    def test_recoge_euroliga_premier_y_resto_en_orden_y_con_rango_espn(self):
+    def test_recoge_euroliga_premier_y_resto_en_orden_dia_a_dia_en_espn(self):
         descargar = descarga_falsa(
             {
                 "euroleague": (EUROLIGA_SEMANA, None),
@@ -186,11 +186,15 @@ class TestPartidosDeLaSemana(unittest.TestCase):
                 ("resto", "espn-l1"),
             ],
         )
-        # ESPN recibe rango [hoy - 1, domingo + 1]: 20261206-20261214.
+        # ESPN no admite rangos (HTTP 400): una petición por día, del 6 (hoy - 1)
+        # al 13 de diciembre (domingo), en cada una de las 4 competiciones.
         urls_espn = [u for u in descargar.llamadas if "site.api.espn.com" in u]
-        self.assertEqual(len(urls_espn), 4)
+        self.assertEqual(len(urls_espn), 4 * 8)
         for url in urls_espn:
-            self.assertIn("dates=20261206-20261214", url)
+            self.assertNotRegex(url, r"dates=\d{8}-")
+        urls_premier = [u for u in urls_espn if "/soccer/eng.1/" in u]
+        self.assertIn("dates=20261206&", urls_premier[0])
+        self.assertIn("dates=20261213&", urls_premier[-1])
         self.assertEqual(partidos[0]["tipo_deporte"], "baloncesto")
         self.assertEqual(partidos[2]["tipo_deporte"], "futbol")
 
@@ -206,6 +210,25 @@ class TestPartidosDeLaSemana(unittest.TestCase):
 
         self.assertEqual([p["id"] for p in partidos], ["espn-p1", "espn-p2"])
         self.assertEqual(avisos, ["Porra (Euroliga): HTTP 503"])
+
+    def test_descarta_suspendidos_tbd_y_acepta_real_madrid_cf(self):
+        suspendido = evento_espn("s1", "2026-12-09T18:00Z", "Arsenal", "0", "Chelsea", "0", False)
+        suspendido["status"]["type"]["state"] = "post"
+        tbd = evento_espn("t1", "2026-12-09T20:00Z", "TBD", "0", "TBD", "0", False)
+        madrid_cf = evento_espn("m1", "2026-12-12T20:00Z", "Real Madrid CF", "0", "Getafe", "0", False)
+        descargar = descarga_falsa(
+            {
+                "euroleague": ({"data": []}, None),
+                ("/soccer/eng.1/", "dates=20261209"): ({"events": [suspendido]}, None),
+                ("/soccer/uefa.champions/", "dates=20261209"): ({"events": [tbd]}, None),
+                ("/soccer/esp.1/", "dates=20261212"): ({"events": [madrid_cf]}, None),
+            }
+        )
+
+        partidos, avisos = porra.partidos_de_la_semana(LUNES, descargar)
+
+        self.assertEqual(avisos, [])
+        self.assertEqual([p["id"] for p in partidos], ["espn-m1"])
 
 
 class TestTextosYLimites(unittest.TestCase):
@@ -325,10 +348,12 @@ class TestCerrarYMetricasDiferenciadas(unittest.TestCase):
         self.assertEqual(avisos, [])
         self.assertEqual(len(cerrados), 4)
         self.assertEqual([p["id"] for p in estado["pendientes"]], ["espn-c1"])
-        # Caché: eng.1 solo se pide 1 vez aunque había 2 partidos de Premier ese día.
-        self.assertEqual(
-            sum(1 for u in descargar.llamadas if "/soccer/eng.1/" in u), 1
-        )
+        # Caché: eng.1 se pide una vez por día (sábado y domingo) aunque había
+        # 2 partidos de Premier ese domingo.
+        urls_premier = [u for u in descargar.llamadas if "/soccer/eng.1/" in u]
+        self.assertEqual(len(urls_premier), 2)
+        self.assertIn("dates=20261205&", urls_premier[0])
+        self.assertIn("dates=20261206&", urls_premier[1])
 
         # Métricas diferenciadas por temática:
         euro = estado["acumulado"]["por_tematica"]["euroliga"]
@@ -408,12 +433,37 @@ class TestCerrarYMetricasDiferenciadas(unittest.TestCase):
         estado["temporada"] = "2025-26"
         estado["acumulado"]["global"]["aciertos"] = 20
         estado["acumulado"]["por_tematica"]["euroliga"]["aciertos"] = 8
+        estado["cerradas_ids"] = ["euro-101", "espn-1"]
 
         porra.cerrar_pendientes(estado, LUNES, mock.Mock(), descarga_falsa({}))
 
         self.assertEqual(estado["temporada"], "2026-27")
         self.assertEqual(estado["acumulado"]["global"]["aciertos"], 0)
         self.assertEqual(estado["acumulado"]["por_tematica"]["euroliga"]["aciertos"], 0)
+        self.assertEqual(estado["cerradas_ids"], [])
+
+    def test_partido_aplazado_jugado_dias_despues_se_cierra_y_puntua(self):
+        estado = porra.estado_vacio()
+        estado["temporada"] = "2026-27"
+        estado["pendientes"] = [
+            pendiente_v2("espn-apl", 20, "Real Madrid", "Valencia", fecha=DOMINGO_ANTERIOR, liga="esp.1")
+        ]
+        miercoles = datetime.date(2026, 12, 9)
+        jugado_martes = {
+            "events": [
+                evento_espn("apl", "2026-12-08T20:00Z", "Real Madrid", "2", "Valencia", "1", True)
+            ]
+        }
+        descargar = descarga_falsa({("/soccer/esp.1/", "dates=20261208"): (jugado_martes, None)})
+
+        cerrados, avisos = porra.cerrar_pendientes(
+            estado, miercoles, lambda _mid: encuesta(1, 0, 0), descargar
+        )
+
+        self.assertEqual(avisos, [])
+        self.assertEqual(len(cerrados), 1)
+        self.assertEqual(cerrados[0]["estado"], "acierto")
+        self.assertEqual(estado["pendientes"], [])
 
 
 class TestFormatosYBalance(unittest.TestCase):
@@ -593,11 +643,11 @@ class TestEjecutarPorraSemanal(unittest.TestCase):
         return descarga_falsa(
             {
                 "euroleague": (EUROLIGA_SEMANA, None),
-                ("/soccer/eng.1/", "20261206-20261214"): (PREMIER_SEMANA, None),
-                ("/soccer/eng.1/", "20261205-20261207"): (DOMINGO_PREMIER, None),
-                ("/soccer/uefa.champions/", "20261206-20261214"): (CHAMPIONS_SEMANA, None),
-                ("/soccer/uefa.champions/", "20261205-20261207"): (DOMINGO_CHAMPIONS, None),
-                ("/soccer/esp.1/", "20261206-20261214"): (LIGA_SEMANA, None),
+                ("/soccer/eng.1/", "dates=20261212"): (PREMIER_SEMANA, None),
+                ("/soccer/eng.1/", "dates=20261206"): (DOMINGO_PREMIER, None),
+                ("/soccer/uefa.champions/", "dates=20261209"): (CHAMPIONS_SEMANA, None),
+                ("/soccer/uefa.champions/", "dates=20261206"): (DOMINGO_CHAMPIONS, None),
+                ("/soccer/esp.1/", "dates=20261212"): (LIGA_SEMANA, None),
             }
         )
 

@@ -508,6 +508,7 @@ class TestWorkflow(unittest.TestCase):
         self.assertIn("Extras: resultados=", resumen)
         self.assertIn("radar.log", resumen)
         self.assertIn("Mensajes enviados:", resumen)
+        self.assertIn("for item in fallidos[:15]:", resumen)
         self.assertIn("Fuentes con error:", resumen)
 
 

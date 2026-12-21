@@ -27,6 +27,7 @@ import tempfile
 import baloncesto
 import resultados
 import telegram_texto
+from seguidos import normalizar
 
 
 RUTA_POR_DEFECTO = os.path.join("datos", "porra.json")
@@ -72,9 +73,11 @@ _ERRORES_CIERRE_DEFINITIVOS = (
     "already been closed",
     "poll has already been closed",
     "message to stop not found",
+    "poll to stop not found",
+    "message to be edited not found",
+    "message is not a poll",
     "poll can't be stopped",
     "message_id_invalid",
-    "chat not found",
 )
 
 
@@ -369,8 +372,30 @@ def ganador(partido, tipo_deporte="futbol"):
     return 2
 
 
+_NOMBRES_MADRID = frozenset({"real madrid", "real madrid cf"})
+_EQUIPOS_POR_DEFINIR = frozenset({"tbd", "por definir", "a definir"})
+
+
+def _nombre_limpio(nombre):
+    return " ".join(normalizar(nombre).split())
+
+
 def _del_madrid(partido):
-    return EQUIPO in (partido["local"], partido["visitante"])
+    return (
+        _nombre_limpio(partido.get("local")) in _NOMBRES_MADRID
+        or _nombre_limpio(partido.get("visitante")) in _NOMBRES_MADRID
+    )
+
+
+def _equipos_definidos(partido):
+    local = _nombre_limpio(partido.get("local"))
+    visitante = _nombre_limpio(partido.get("visitante"))
+    return (
+        bool(local)
+        and bool(visitante)
+        and local not in _EQUIPOS_POR_DEFINIR
+        and visitante not in _EQUIPOS_POR_DEFINIR
+    )
 
 
 def _id_con_prefijo(prefijo, id_crudo):
@@ -381,6 +406,51 @@ def _id_con_prefijo(prefijo, id_crudo):
 def _quitar_prefijo(id_texto, prefijo):
     texto = str(id_texto)
     return texto[len(prefijo):] if texto.startswith(prefijo) else texto
+
+
+def _dias_espn(desde, hasta):
+    """Lista de fechas (una por día) entre `desde` y `hasta`, ambos incluidos."""
+    dias = []
+    dia = desde
+    while dia <= hasta:
+        dias.append(dia)
+        dia += datetime.timedelta(days=1)
+    return dias
+
+
+def _partidos_espn(liga, dias, descargar, cache=None):
+    """Pide a ESPN el marcador de `liga` día a día y junta los partidos.
+
+    ESPN rechaza los rangos de fechas ("dates=AAAAMMDD-AAAAMMDD" devuelve
+    HTTP 400, comprobado el 2026-12-14), así que se hace una petición por
+    día. `cache` (diccionario opcional) evita repetir la misma petición
+    cuando varias encuestas comparten liga y día. Devuelve (partidos, error):
+    los partidos de los días que sí respondieron, sin repetir id, y el último
+    error encontrado (o None si todo fue bien).
+    """
+    if cache is None:
+        cache = {}
+    partidos = []
+    vistos = set()
+    ultimo_error = None
+    for dia in dias:
+        clave_cache = (liga, dia.isoformat())
+        if clave_cache not in cache:
+            url = URL_MARCADOR.format(liga=liga, fecha=dia.strftime("%Y%m%d"))
+            datos, error = descargar(url)
+            cache[clave_cache] = (
+                None if error else resultados.extraer_partidos(datos),
+                error,
+            )
+        lista, error = cache[clave_cache]
+        if error:
+            ultimo_error = error
+            continue
+        for partido in lista or []:
+            if partido["id"] not in vistos:
+                vistos.add(partido["id"])
+                partidos.append(partido)
+    return partidos, ultimo_error
 
 
 def partidos_de_la_semana(hoy, descargar=resultados.descargar_json):
@@ -410,7 +480,12 @@ def partidos_de_la_semana(hoy, descargar=resultados.descargar_json):
             key=lambda p: p["fecha"],
         ):
             id_pref = _id_con_prefijo("euro-", partido["id"])
-            if partido["terminado"] or id_pref in vistos:
+            if (
+                partido["terminado"]
+                or partido.get("en_juego")
+                or not _equipos_definidos(partido)
+                or id_pref in vistos
+            ):
                 continue
             dia_partido = partido["fecha"].astimezone().date()
             if not (hoy <= dia_partido <= domingo):
@@ -427,24 +502,26 @@ def partidos_de_la_semana(hoy, descargar=resultados.descargar_json):
                 }
             )
 
-    # 2 y 3. Fútbol en ESPN (rango [hoy - 1, domingo + 1] para evitar desfases
-    # por la zona horaria de Estados Unidos con la que agrupa ESPN).
-    rango_espn = (
-        f"{(hoy - datetime.timedelta(days=1)).strftime('%Y%m%d')}-"
-        f"{(domingo + datetime.timedelta(days=1)).strftime('%Y%m%d')}"
-    )
+    # 2 y 3. Fútbol en ESPN, un día cada vez. ESPN agrupa por la fecha de
+    # Estados Unidos, que va por detrás de España: empezamos en hoy - 1 para
+    # no perder un partido de madrugada en hora española.
+    dias_espn = _dias_espn(hoy - datetime.timedelta(days=1), domingo)
     for nombre, liga, todos, tematica in COMPETICIONES_FUTBOL:
-        datos, error = descargar(
-            URL_MARCADOR.format(liga=liga, fecha=rango_espn)
-        )
+        lista, error = _partidos_espn(liga, dias_espn, descargar)
         if error:
+            # Aviso aunque otros días sí respondieran: así la semana no se
+            # marca como abierta y mañana se rescata lo que falte (sin
+            # duplicar, porque se comprueban los ids ya abiertos).
             avisos.append(f"Porra ({nombre}): {error}")
-            continue
-        for partido in sorted(
-            resultados.extraer_partidos(datos), key=lambda p: p["fecha"]
-        ):
+        for partido in sorted(lista, key=lambda p: p["fecha"]):
             id_pref = _id_con_prefijo("espn-", partido["id"])
-            if partido["terminado"] or id_pref in vistos:
+            if (
+                partido["terminado"]
+                or partido.get("en_juego")
+                or not partido.get("programado", True)
+                or not _equipos_definidos(partido)
+                or id_pref in vistos
+            ):
                 continue
             dia_partido = partido["fecha"].astimezone().date()
             if not (hoy <= dia_partido <= domingo):
@@ -465,7 +542,7 @@ def partidos_de_la_semana(hoy, descargar=resultados.descargar_json):
 
     elegidos = []
     for clave in CLAVES_TEMATICA:
-        elegidos.extend(por_tematica[clave])
+        elegidos.extend(sorted(por_tematica[clave], key=lambda p: p["fecha"]))
     return elegidos, avisos
 
 
@@ -486,7 +563,7 @@ def _es_error_definitivo_cierre(error):
     return any(patron in texto for patron in _ERRORES_CIERRE_DEFINITIVOS)
 
 
-def _resultado_real(pendiente, descargar, cache):
+def _resultado_real(pendiente, descargar, cache, hoy=None):
     """Busca el resultado oficial de un partido pendiente (con caché local)."""
     fecha_local = datetime.date.fromisoformat(pendiente["fecha_local"])
 
@@ -509,28 +586,27 @@ def _resultado_real(pendiente, descargar, cache):
                 return partido, None
         return None, None
 
-    # Fútbol en ESPN: pedimos [fecha_local - 1, fecha_local + 1] para cubrir
-    # huso horario de EE. UU. y pequeños cambios de hora/día.
-    rango = (
-        f"{(fecha_local - datetime.timedelta(days=1)).strftime('%Y%m%d')}-"
-        f"{(fecha_local + datetime.timedelta(days=1)).strftime('%Y%m%d')}"
-    )
-    clave_cache = (pendiente["liga"], rango)
-    if clave_cache not in cache:
-        url = URL_MARCADOR.format(liga=pendiente["liga"], fecha=rango)
-        datos, error = descargar(url)
-        cache[clave_cache] = (
-            None if error else resultados.extraer_partidos(datos),
-            error,
-        )
-    lista, error = cache[clave_cache]
-    if error:
-        return None, error
+    # Fútbol en ESPN, un día cada vez (no admite rangos): el día del partido
+    # y el anterior, porque ESPN agrupa por la fecha de Estados Unidos. Si el
+    # partido se aplazó a días posteriores dentro de la ventana de 7 días,
+    # probamos también [hoy - 1, hoy] para poder cerrarlo en cuanto se juegue.
+    dias = [fecha_local - datetime.timedelta(days=1), fecha_local]
+    if hoy is not None and hoy > fecha_local + datetime.timedelta(days=1):
+        for extra in (hoy - datetime.timedelta(days=1), hoy):
+            if extra not in dias:
+                dias.append(extra)
+    lista, error = _partidos_espn(pendiente["liga"], dias, descargar, cache)
     id_buscado = _quitar_prefijo(pendiente["id"], "espn-")
-    for partido in lista or []:
+    encontrado = None
+    for partido in lista:
         if partido["id"] == id_buscado:
-            return partido, None
-    return None, None
+            if partido["terminado"]:
+                return partido, None
+            encontrado = partido
+    if encontrado is not None:
+        return encontrado, None
+    # Si no aparece y algún día falló, es un error transitorio: se reintenta.
+    return None, error
 
 
 def _aplicar_contadores(contadores, estado_resultado):
@@ -580,6 +656,7 @@ def cerrar_pendientes(estado, hoy, cerrar_encuesta, descargar=resultados.descarg
         estado["temporada"] = temporada(hoy)
         estado["acumulado"] = _acumulado_vacio()
         estado["semana_actual"] = None
+        estado["cerradas_ids"] = []
 
     cache = {}
     siguen = []
@@ -595,7 +672,7 @@ def cerrar_pendientes(estado, hoy, cerrar_encuesta, descargar=resultados.descarg
             siguen.append(pendiente)
             continue
 
-        partido, error = _resultado_real(pendiente, descargar, cache)
+        partido, error = _resultado_real(pendiente, descargar, cache, hoy=hoy)
         if error or partido is None or not partido["terminado"]:
             if (hoy - fecha_partido).days > DIAS_MAXIMOS_PENDIENTE:
                 avisos.append(
@@ -683,7 +760,9 @@ def cerrar_pendientes(estado, hoy, cerrar_encuesta, descargar=resultados.descarg
             "estado": estado_res,
             "linea": linea_html,
         }
-        estado["semana_actual"]["resultados"].append(registro_res)
+        semana_partido = pendiente.get("semana") or semana_iso(fecha_partido)
+        if estado["semana_actual"].get("semana") == semana_partido:
+            estado["semana_actual"]["resultados"].append(registro_res)
         cerrados.append(registro_res)
         _registrar_cerrada(estado, pendiente["id"])
 
@@ -936,11 +1015,16 @@ def texto_simulacion(estado, partidos, hoy, toca_abrir=True):
             f"({len(semana_previa['resultados'])} partidos)."
         )
 
-    if toca_abrir and partidos:
-        lineas.append(f"Apertura {semana_hoy}: {len(partidos)} encuestas")
+    ya_conocidos = {p.get("id") for p in estado["pendientes"]} | set(
+        estado.get("cerradas_ids") or []
+    )
+    nuevos = [p for p in partidos if p.get("id") not in ya_conocidos]
+
+    if toca_abrir and nuevos:
+        lineas.append(f"Apertura {semana_hoy}: {len(nuevos)} encuestas")
         for clave, nombre, icono in TEMATICAS:
             grupo = [
-                p for p in partidos if _tematica_valida(p.get("tematica")) == clave
+                p for p in nuevos if _tematica_valida(p.get("tematica")) == clave
             ]
             if not grupo:
                 continue

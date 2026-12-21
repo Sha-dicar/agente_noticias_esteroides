@@ -91,6 +91,7 @@ class TestTema(unittest.TestCase):
             "proteína quinasa humana",
             "cultivo de pineapple en Hawái",
             "antigua ciudad de Manasa",
+            "transbordador hundido en el mar Báltico",
             "",
             None,
         ):
@@ -210,6 +211,20 @@ class TestFormato(unittest.TestCase):
 
     def test_sin_efemeride_no_hay_mensaje(self):
         self.assertIsNone(efemerides.formatear_efemeride(None, DIA))
+
+    def test_anio_antes_de_cristo_muestra_ac(self):
+        texto = efemerides.formatear_efemeride(
+            {
+                "anio": -776,
+                "texto": "primeros Juegos Olímpicos antiguos.",
+                "tema": "deporte",
+                "articulo": "Juegos Olímpicos en la Antigüedad",
+                "enlace": "https://es.wikipedia.org/wiki/Juegos",
+            },
+            DIA,
+        )
+
+        self.assertIn("⚽ <b>776 a. C.</b> (hace 2801 años):", texto)
 
 
 class TestEfemerideDeHoy(unittest.TestCase):

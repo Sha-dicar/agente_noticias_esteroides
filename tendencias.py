@@ -18,6 +18,7 @@ import urllib.parse
 import xml.etree.ElementTree as ET
 
 import fuentes
+from seguidos import normalizar
 
 
 URL_TENDENCIAS = "https://trends.google.com/trending/rss?geo=ES"
@@ -34,12 +35,16 @@ MAXIMO_TENDENCIAS = 5
 MAXIMO_TITULO = 200
 
 
-def _texto(elemento, etiqueta):
+def _texto(elemento, etiqueta, desescapar=True):
     """Texto de una etiqueta hija sin espacios sobrantes ("" si no existe)."""
     hijo = elemento.find(etiqueta)
-    if hijo is None or hijo.text is None:
+    if hijo is None:
         return ""
-    return " ".join(hijo.text.split())
+    bruto = "".join(hijo.itertext())
+    if not bruto:
+        return ""
+    limpio = " ".join(bruto.split())
+    return html.unescape(limpio) if desescapar else limpio
 
 
 def trafico_numerico(texto):
@@ -53,19 +58,31 @@ def trafico_numerico(texto):
 
 
 def _enlace_valido(url):
-    """True si la URL es absoluta http/https con servidor."""
+    """True si la URL es absoluta http/https válida para Telegram."""
+    if not isinstance(url, str):
+        return False
+    url = url.strip()
+    if not url or "\\" in url:
+        return False
+    if any(
+        c.isspace() or ord(c) < 32 or ord(c) == 127
+        for c in url
+    ):
+        return False
     try:
         partes = urllib.parse.urlsplit(url)
+        _ = partes.port
     except ValueError:
         return False
-    return partes.scheme in ("http", "https") and bool(partes.netloc)
+    return partes.scheme.lower() in ("http", "https") and bool(partes.hostname)
 
 
 def _primera_noticia(item):
     """Primera noticia de la tendencia con título y enlace válido, o None."""
     for noticia in item.findall(f"{HT}news_item"):
         titulo = _texto(noticia, f"{HT}news_item_title")
-        enlace = _texto(noticia, f"{HT}news_item_url")
+        hijo_url = noticia.find(f"{HT}news_item_url")
+        enlace = "".join(hijo_url.itertext()).strip() if hijo_url is not None else ""
         if titulo and _enlace_valido(enlace):
             return {
                 "titulo": titulo,
@@ -99,6 +116,12 @@ def extraer_tendencias(datos):
     return tendencias
 
 
+def _clave_busqueda(texto):
+    """Clave sin tildes ni puntuación separadora ('garcía-page' == 'garcia page')."""
+    sin_tildes = normalizar(texto)
+    return " ".join(re.sub(r"[-_./]+", " ", sin_tildes).split())
+
+
 def elegir_tendencias(tendencias, maximo=MAXIMO_TENDENCIAS):
     """Las `maximo` tendencias con más tráfico, sin repetir búsqueda.
 
@@ -110,8 +133,8 @@ def elegir_tendencias(tendencias, maximo=MAXIMO_TENDENCIAS):
     elegidas = []
     vistas = set()
     for tendencia in ordenadas:
-        clave = tendencia["busqueda"].lower()
-        if clave in vistas:
+        clave = _clave_busqueda(tendencia["busqueda"])
+        if not clave or clave in vistas:
             continue
         vistas.add(clave)
         elegidas.append(tendencia)

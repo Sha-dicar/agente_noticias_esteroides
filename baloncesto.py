@@ -12,6 +12,7 @@ funciones de análisis y formato son puras.
 
 import datetime
 import html
+import re
 import time
 
 import resultados
@@ -65,8 +66,14 @@ def extraer_partidos_euroliga(datos):
                 "fecha": resultados.fecha_utc(juego["utcDate"]),
                 "local": _nombre_club(local),
                 "visitante": _nombre_club(visitante),
-                "goles_local": str(local.get("score", "")),
-                "goles_visitante": str(visitante.get("score", "")),
+                "goles_local": (
+                    "" if local.get("score") is None else str(local.get("score", ""))
+                ),
+                "goles_visitante": (
+                    ""
+                    if visitante.get("score") is None
+                    else str(visitante.get("score", ""))
+                ),
                 "terminado": juego.get("played") is True,
             }
         except (KeyError, TypeError, AttributeError):
@@ -99,7 +106,9 @@ def _coincide(nombre, seguido):
 def _es_equipo_seguido(nombre_equipo, equipos):
     texto = " ".join(normalizar(nombre_equipo).split())
     return any(
-        clave in texto for equipo in equipos for clave in equipo["claves"]
+        re.search(rf"\b{re.escape(clave)}\b", texto)
+        for equipo in equipos
+        for clave in equipo["claves"]
     )
 
 
@@ -137,7 +146,17 @@ def lineas_jugadores(resumen, jugadores, en_juego=False):
             valores = dict(zip(columnas, fila.get("stats") or []))
             nombre_html = html.escape(seguido["nombre"], quote=False)
             siglas_html = html.escape(siglas, quote=False)
-            if fila.get("didNotPlay") or not valores:
+            # A veces ESPN marca didNotPlay=False pero devuelve todo a cero
+            # (0 min, 0 pts, 0 reb, 0 ast); lo tratamos igual que "no jugó"
+            # para no imprimir "0 pts, 0 reb, 0 ast en 0 min".
+            sin_actividad = (
+                valores.get("MIN", "") in ("", "0", "0:00", "--")
+                and all(
+                    valores.get(campo, "") in ("", "0", "--")
+                    for campo in ("PTS", "REB", "AST")
+                )
+            )
+            if fila.get("didNotPlay") or not valores or sin_actividad:
                 estado_txt = (
                     "sin minutos aún (en juego)" if en_juego else "no jugó"
                 )

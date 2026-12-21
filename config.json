@@ -72,7 +72,7 @@
     "futbol": {
       "titulo": "Fútbol",
       "temas": ["Real Madrid", "LaLiga", "Premier League"],
-      "temas_excluir": ["realmadrid.com", "Real Madrid CF", "LaLiga"],
+      "temas_excluir": ["realmadrid.com", "Real Madrid CF", "laliga.com"],
       "fuentes": [
         {"nombre": "El Mundo futbol", "url": "https://e00-elmundo.uecdn.es/elmundodeporte/rss/futbol.xml", "idioma": "es", "tipo": "actualidad", "excluir": ["/directo/", "en directo", "minuto a minuto"]},
         {"nombre": "Marca Real Madrid", "url": "https://e00-marca.uecdn.es/rss/futbol/real-madrid.xml", "idioma": "es", "tipo": "actualidad", "excluir": ["/directo/", "en directo", "minuto a minuto"]},

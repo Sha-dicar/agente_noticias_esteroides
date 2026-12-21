@@ -313,6 +313,26 @@ class TestNba(unittest.TestCase):
         # El partido aún sin empezar (state="pre") no se descarga.
         self.assertFalse(any("event=11" in url for url in descargar.llamadas))
 
+    def test_cero_minutos_y_todo_a_cero_muestra_no_jugo(self):
+        # ESPN a veces devuelve didNotPlay=False con 0 min, 0 pts, 0 reb, 0 ast.
+        datos = resumen(
+            "LAC",
+            ("Santi Aldama", ["0", "0", "0-0", "0", "0"]),
+            ("LeBron James", ["0", "2", "1-1", "0", "0"]),
+        )
+
+        self.assertEqual(
+            baloncesto.lineas_jugadores(datos, JUGADORES),
+            [
+                "Santi Aldama (LAC): no jugó",
+                "LeBron James (LAC): 2 pts, 0 reb, 0 ast en 0 min",
+            ],
+        )
+        self.assertEqual(
+            baloncesto.lineas_jugadores(datos, JUGADORES, en_juego=True)[0],
+            "Santi Aldama (LAC): sin minutos aún (en juego)",
+        )
+
 
 class TestSeleccion(unittest.TestCase):
     CALENDARIO = {

@@ -912,7 +912,27 @@ class TestLimite429(unittest.TestCase):
         self.dormir.assert_not_called()
         self.assertIn("429", str(error))
         self.assertIn("120", str(error))
-        self.assertIn("30", str(error))
+        self.assertIn(str(telegram_envio.TOPE_ESPERA_429), str(error))
+
+    def test_foto_con_429_mayor_que_el_tope_no_lanza_fallback_texto(self):
+        mensaje = {
+            "tipo": "foto",
+            "categoria": "cat",
+            "noticias": [{"titulo": "Noticia"}],
+            "imagen": "https://example.com/foto.jpg",
+            "caption": "Noticia",
+            "texto": "Texto completo",
+            "obligatoria": True,
+        }
+        with mock.patch("telegram_envio.urllib.request.urlopen") as abrir:
+            abrir.side_effect = [error_429_http(120)]
+            resultados = telegram_envio.enviar_mensajes(
+                [mensaje], CREDENCIALES, pausa=0
+            )
+
+        self.assertFalse(resultados[0]["ok"])
+        self.assertEqual(resultados[0]["metodo"], "sendPhoto")
+        self.assertEqual(abrir.call_count, 1)
 
     def test_espera_igual_al_tope_si_reintenta(self):
         resultado, error, abrir = self.enviar(

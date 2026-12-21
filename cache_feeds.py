@@ -89,6 +89,17 @@ def actualizar(cache, url, etag=None, last_modified=None, ahora=None):
     return cambio
 
 
+def eliminar(cache, url):
+    """Borra la entrada de `url` si existía. Devuelve True si la borró."""
+    if not isinstance(cache, dict) or not url:
+        return False
+    feeds = cache.get("feeds")
+    if isinstance(feeds, dict) and url in feeds:
+        del feeds[url]
+        return True
+    return False
+
+
 def purgar(cache, dias=DIAS_CACHE, ahora=None):
     """Elimina entradas con más de `dias` días sin usarse o fecha ilegible."""
     if not isinstance(cache, dict) or not isinstance(cache.get("feeds"), dict):

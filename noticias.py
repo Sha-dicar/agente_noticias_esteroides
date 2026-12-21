@@ -481,16 +481,23 @@ def ejecutar_porra(argumentos, credenciales, hoy=None, descargar=None):
     else:
         resumen = porra.formatear_resumen_diario(cerrados, estado)
 
+    resumen_enviado = True
     if resumen:
         try:
             telegram_envio.enviar_mensaje(resumen, credenciales, silencioso=True)
             print("Resumen de la porra enviado")
         except telegram_envio.ErrorTelegram as error:
+            resumen_enviado = False
             avisos.append(f"Porra: no se pudo enviar el resumen ({error})")
 
     if toca_abrir:
-        if es_cierre_semanal or estado.get("semana_actual") is None or (
-            estado["semana_actual"].get("semana") != semana_hoy
+        # Si había Balance Semanal de la semana anterior y falló su envío,
+        # conservamos semana_actual para no perder sus resultados y reintentar
+        # mañana antes de abrir el contador de la semana nueva.
+        if resumen_enviado and (
+            es_cierre_semanal
+            or estado.get("semana_actual") is None
+            or estado["semana_actual"].get("semana") != semana_hoy
         ):
             lunes, domingo = porra.rango_semana(hoy)
             estado["semana_actual"] = {
@@ -508,6 +515,7 @@ def ejecutar_porra(argumentos, credenciales, hoy=None, descargar=None):
         if nuevos:
             cabecera = porra.formatear_cabecera_apertura(nuevos, hoy)
             if cabecera:
+                time.sleep(1.1)
                 try:
                     telegram_envio.enviar_mensaje(
                         cabecera, credenciales, silencioso=True
@@ -519,10 +527,14 @@ def ejecutar_porra(argumentos, credenciales, hoy=None, descargar=None):
             avisos_apertura = porra.abrir_encuestas(estado, nuevos, enviar, hoy)
             avisos.extend(avisos_apertura)
 
-        # Solo marcamos la semana como abierta si no falló ninguna descarga ni
-        # envío: así, si falló una liga el lunes, el martes se rescata lo que
-        # faltó sin duplicar las encuestas ya enviadas.
-        if not avisos_partidos and not avisos_apertura:
+        # Solo marcamos la semana como abierta si no falló ninguna descarga,
+        # envío de encuestas ni el Balance Semanal previo: así, si falló algo
+        # el lunes, el martes se rescata lo que faltó sin duplicar encuestas.
+        if (
+            not avisos_partidos
+            and not avisos_apertura
+            and (not es_cierre_semanal or resumen_enviado)
+        ):
             estado["ultima_semana_abierta"] = semana_hoy
 
     print(f"Porra: {len(estado['pendientes'])} encuestas abiertas")
@@ -604,7 +616,7 @@ def procesar_fuente(
     if detalle:
         resultado["descartes"] = descartes
 
-    if cache_http is not None:
+    if cache_http is not None and not fuente.get("google_news"):
         etag, last_modified = cache_feeds.obtener(cache_http, fuente["url"])
         feed, motivo, meta = fuentes.descargar_feed_condicional(
             fuente["url"], etag=etag, last_modified=last_modified
@@ -715,6 +727,8 @@ def procesar_fuente(
 
     # "max" de la fuente anula --max-fuente solo para esa fuente.
     maximo_fuente = fuente.get("max", maximo)
+    if cache_http is not None:
+        resultado["quedan_pendientes"] = len(noticias) > maximo_fuente
     resultado["noticias"] = noticias[:maximo_fuente]
     return resultado
 
@@ -893,29 +907,14 @@ def construir_radar(
             for futuro in futuros:
                 datos_por_tarea.update(futuro.result())
 
-    # Actualizamos la caché HTTP en un solo hilo tras terminar las descargas.
-    if cache_http is not None:
-        cambio_cache = False
-        for tareas in lotes_por_host.values():
-            for clave, _cat, fuente, _es_temas in tareas:
-                datos = datos_por_tarea[clave]
-                meta = datos.get("cache_meta") or {}
-                if not datos["motivo"] and (
-                    meta.get("etag") or meta.get("last_modified")
-                ):
-                    if cache_feeds.actualizar(
-                        cache_http,
-                        fuente["url"],
-                        etag=meta.get("etag"),
-                        last_modified=meta.get("last_modified"),
-                    ):
-                        cambio_cache = True
-        if cambio_cache:
-            cache_http["_modificada"] = True
-
     # Fase 2: ensamblar categorías en el orden exacto de config.json.
+    # Anotamos qué fuentes dejaron candidatas válidas fuera por tope de fuente
+    # o de categoría (o están dormidas) para no silenciarlas con HTTP 304 en la
+    # ejecución siguiente.
+    fuentes_no_cacheables = set()
     for categoria_id, categoria in categorias.items():
         listas_fuente = []
+        fuentes_directas_ok = []
         sin_fecha = 0
         excluidas = 0
         ya_vistas = 0
@@ -926,7 +925,8 @@ def construir_radar(
         descartes_entre_fuentes = descartes_categoria if detalle else None
 
         for idx_fuente, fuente in enumerate(categoria["fuentes"]):
-            datos = datos_por_tarea[(categoria_id, "fuente", idx_fuente)]
+            clave_tarea = (categoria_id, "fuente", idx_fuente)
+            datos = datos_por_tarea[clave_tarea]
             if datos["motivo"]:
                 total_errores += 1
                 avisos.append(
@@ -944,11 +944,15 @@ def construir_radar(
             duplicadas += datos["duplicadas"]
             contenido += datos["contenido"]
             listas_fuente.append(datos["noticias"])
+            fuentes_directas_ok.append((clave_tarea, datos))
             descartes_categoria.extend(datos.get("descartes", []))
             if datos["dormida"]:
                 dormidas.append(
                     {"categoria": categoria_id, **datos["dormida"]}
                 )
+                fuentes_no_cacheables.add(clave_tarea)
+            if datos.get("quedan_pendientes"):
+                fuentes_no_cacheables.add(clave_tarea)
 
         limite_categoria = min(
             categoria.get("max", max_categoria), max_categoria
@@ -962,6 +966,12 @@ def construir_radar(
             descartes=descartes_entre_fuentes,
         )
         duplicadas += entre_fuentes
+
+        if len(elegidas) >= limite_categoria:
+            ids_elegidas = {id(noticia) for noticia in elegidas}
+            for clave_tarea, datos in fuentes_directas_ok:
+                if any(id(n) not in ids_elegidas for n in datos["noticias"]):
+                    fuentes_no_cacheables.add(clave_tarea)
 
         fuente_temas = fuentes_temas_por_cat[categoria_id]
         if fuente_temas is not None:
@@ -1025,6 +1035,35 @@ def construir_radar(
         if detalle:
             datos_categoria["descartes"] = descartes_categoria
         resultado.append(datos_categoria)
+
+    # Actualizamos la caché HTTP tras el reparto: solo se cachean las fuentes
+    # directas activas cuyas noticias elegibles ya salieron todas. Si quedaron
+    # noticias pendientes por tope (o está dormida), se borra su entrada para
+    # que la siguiente ejecución vuelva a leer el feed y sigan rotando.
+    if cache_http is not None:
+        cambio_cache = False
+        for tareas in lotes_por_host.values():
+            for clave, _cat, fuente, es_temas in tareas:
+                if es_temas or fuente.get("google_news"):
+                    continue
+                datos = datos_por_tarea[clave]
+                if datos["motivo"]:
+                    continue
+                if clave in fuentes_no_cacheables:
+                    if cache_feeds.eliminar(cache_http, fuente["url"]):
+                        cambio_cache = True
+                    continue
+                meta = datos.get("cache_meta") or {}
+                if meta.get("etag") or meta.get("last_modified"):
+                    if cache_feeds.actualizar(
+                        cache_http,
+                        fuente["url"],
+                        etag=meta.get("etag"),
+                        last_modified=meta.get("last_modified"),
+                    ):
+                        cambio_cache = True
+        if cambio_cache:
+            cache_http["_modificada"] = True
 
     return {
         "categorias": resultado,
@@ -1500,10 +1539,14 @@ def main():
                 "la ejecución se marcará como fallida."
             )
 
+    # Si falló algún mensaje obligatorio de Telegram no guardamos la caché
+    # HTTP: así, en la ejecución siguiente no se saltará con HTTP 304 un feed
+    # cuyas noticias quedaron pendientes de entregar.
     if (
         cache_http is not None
         and cache_http.pop("_modificada", False)
         and not argumentos.no_guardar
+        and not (argumentos.telegram and _hay_fallos_obligatorios(resultados))
     ):
         cache_feeds.guardar(cache_http, argumentos.cache_feeds)
 

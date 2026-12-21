@@ -20,9 +20,10 @@ CLAVES = ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID")
 
 
 # Si Telegram responde 429 (demasiadas peticiones), se espera el tiempo que
-# indica y se reintenta una sola vez. Si pide más del tope, no se reintenta:
-# esperar menos de lo pedido provocaría otro 429.
-TOPE_ESPERA_429 = 30
+# indica y se reintenta una sola vez. El control antiflood por minuto en un
+# mismo chat suele pedir entre 31 y 60 s tras una ráfaga larga (radar + porra),
+# así que damos margen hasta 90 s (el workflow dispone de 20 minutos).
+TOPE_ESPERA_429 = 90
 ESPERA_429_POR_DEFECTO = 5
 
 
@@ -400,11 +401,16 @@ def enviar_mensajes(mensajes, credenciales, pausa=1.1):
                     mensaje, True, None, "sendPhoto"
                 )
             except ErrorTelegram as error:
-                if not obligatoria:
+                texto_error = (
+                    error.args[0] if error.args else "Error de Telegram."
+                )
+                # Si el fallo es un 429 que superó el tope de espera, no
+                # lanzamos fallback_texto encima contra la API bloqueada.
+                if not obligatoria or "429" in texto_error:
                     resultado = _resultado(
                         mensaje,
                         False,
-                        error.args[0] if error.args else "Error de Telegram.",
+                        texto_error,
                         "sendPhoto",
                     )
                 else:

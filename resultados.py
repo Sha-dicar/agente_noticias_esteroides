@@ -58,16 +58,26 @@ def descargar_json(url):
 
 
 def fecha_utc(texto):
-    """Convierte '2026-11-24T20:00Z' (con o sin segundos) en datetime UTC."""
-    if not isinstance(texto, str):
+    """Convierte una fecha ISO-8601 ('2026-11-24T20:00Z', '.000Z', '+00:00') en datetime UTC."""
+    if not isinstance(texto, str) or not texto.strip():
         return None
+    limpio = texto.strip()
     for formato in ("%Y-%m-%dT%H:%MZ", "%Y-%m-%dT%H:%M:%SZ"):
         try:
-            fecha = datetime.datetime.strptime(texto, formato)
+            fecha = datetime.datetime.strptime(limpio, formato)
         except ValueError:
             continue
         return fecha.replace(tzinfo=datetime.timezone.utc)
-    return None
+    if "T" not in limpio and "t" not in limpio:
+        return None
+    try:
+        iso = limpio[:-1] + "+00:00" if limpio.endswith(("Z", "z")) else limpio
+        fecha = datetime.datetime.fromisoformat(iso)
+    except ValueError:
+        return None
+    if fecha.tzinfo is None:
+        return fecha.replace(tzinfo=datetime.timezone.utc)
+    return fecha.astimezone(datetime.timezone.utc)
 
 
 # Alias de compatibilidad para llamadas internas anteriores.
@@ -86,11 +96,14 @@ def _marcador(competidor):
     """Goles de un equipo como texto.
 
     El marcador del día trae "2"; el calendario de un equipo (el de la
-    selección) trae {"value": 2.0, "displayValue": "2"}.
+    selección) trae {"value": 2.0, "displayValue": "2"}. Si viene None,
+    devuelve "".
     """
     goles = competidor.get("score", "")
     if isinstance(goles, dict):
         goles = goles.get("displayValue", "")
+    if goles is None:
+        return ""
     return str(goles)
 
 
@@ -113,8 +126,12 @@ def extraer_partidos(datos):
             competicion = evento["competitions"][0]
             local = _equipo(competicion["competitors"], "home")
             visitante = _equipo(competicion["competitors"], "away")
-            estado = (evento.get("status") or competicion["status"])["type"]
+            estado_contenedor = evento.get("status")
+            if not isinstance(estado_contenedor, dict) or "type" not in estado_contenedor:
+                estado_contenedor = competicion["status"]
+            estado = estado_contenedor["type"]
             terminado = estado.get("completed") is True
+            state = estado.get("state")
             partido = {
                 "id": str(evento["id"]),
                 "fecha": fecha_utc(evento.get("date")),
@@ -124,8 +141,10 @@ def extraer_partidos(datos):
                 "goles_visitante": _marcador(visitante),
                 "terminado": terminado,
                 # En ESPN, status.type.state vale "pre" antes de empezar,
-                # "in" durante el partido y "post" cuando termina.
-                "en_juego": estado.get("state") == "in" and not terminado,
+                # "in" durante el partido y "post" cuando termina (o si se
+                # suspende/cancela con completed=False).
+                "en_juego": state == "in" and not terminado,
+                "programado": (state in (None, "pre")) and not terminado,
             }
         except (KeyError, IndexError, TypeError):
             continue

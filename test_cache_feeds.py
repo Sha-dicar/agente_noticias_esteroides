@@ -197,6 +197,104 @@ class TestIntegracionCacheEnRadar(unittest.TestCase):
         self.assertEqual(radar2["resumen"], {"fuentes_consultadas": 1, "con_error": 0})
         self.assertEqual(radar2["avisos"], [])
 
+    def test_no_guarda_cache_si_falla_mensaje_obligatorio_en_telegram(self):
+        with tempfile.TemporaryDirectory() as carpeta:
+            ruta_hist = os.path.join(carpeta, "historial.json")
+            ruta_cache = os.path.join(carpeta, "cache_feeds.json")
+            ruta_cfg = os.path.join(carpeta, "config.json")
+            with open(ruta_cfg, "w", encoding="utf-8") as archivo:
+                archivo.write(
+                    '{"categorias": {"datos": {"titulo": "Datos", "fuentes": ['
+                    '{"nombre": "Blog", "url": "https://blog.example.com/feed", '
+                    '"idioma": "es", "tipo": "actualidad"}]}}}'
+                )
+            ahora = time.mktime((2026, 12, 8, 12, 0, 0, 0, 0, 0))
+            argv = [
+                "noticias.py",
+                "--config",
+                ruta_cfg,
+                "--historial",
+                ruta_hist,
+                "--cache-feeds",
+                ruta_cache,
+                "--telegram",
+                "--sin-temas",
+            ]
+            fallo = [{"ok": False, "obligatoria": True, "error": "timeout"}]
+            with redirect_stdout(io.StringIO()), mock.patch(
+                "sys.argv", argv
+            ), mock.patch(
+                "noticias.telegram_envio.leer_credenciales",
+                return_value={"TELEGRAM_BOT_TOKEN": "x", "TELEGRAM_CHAT_ID": "1"},
+            ), mock.patch(
+                "noticias.telegram_envio.enviar_mensajes", return_value=fallo
+            ), mock.patch(
+                "noticias.telegram_envio.noticias_entregadas", return_value=[]
+            ), mock.patch(
+                "fuentes.urllib.request.urlopen",
+                return_value=RespuestaConCabeceras(RSS, etag='"v1"'),
+            ), mock.patch("noticias.time.time", return_value=ahora):
+                codigo = noticias.main()
+
+            self.assertEqual(codigo, 1)
+            self.assertFalse(os.path.exists(ruta_cache))
+
+    def test_no_cachea_fuente_si_quedan_noticias_pendientes_por_tope_de_categoria(self):
+        import historial
+
+        rss_tres = (
+            b'<?xml version="1.0" encoding="UTF-8"?>'
+            b'<rss version="2.0"><channel><title>Sorpresa</title>'
+            b"<item><title>N1</title><link>https://example.com/1</link>"
+            b"<pubDate>Tue, 08 Dec 2026 11:00:00 GMT</pubDate></item>"
+            b"<item><title>N2</title><link>https://example.com/2</link>"
+            b"<pubDate>Tue, 08 Dec 2026 10:00:00 GMT</pubDate></item>"
+            b"<item><title>N3</title><link>https://example.com/3</link>"
+            b"<pubDate>Tue, 08 Dec 2026 09:00:00 GMT</pubDate></item>"
+            b"</channel></rss>"
+        )
+        categorias = {
+            "sorpresa": {
+                "titulo": "Sorpresa",
+                "max": 2,
+                "fuentes": [
+                    {
+                        "nombre": "Blog",
+                        "url": "https://blog.example.com/feed",
+                        "idioma": "es",
+                        "tipo": "actualidad",
+                    }
+                ],
+            }
+        }
+        cache = cache_feeds.nueva()
+        reg = {"version": 1, "noticias": []}
+        ahora = time.mktime((2026, 12, 8, 12, 0, 0, 0, 0, 0))
+
+        # 1ª ejecución: salen 2 de 3 -> queda 1 pendiente -> NO guarda ETag.
+        with mock.patch(
+            "fuentes.urllib.request.urlopen",
+            return_value=RespuestaConCabeceras(rss_tres, etag='"v1"'),
+        ), mock.patch("noticias.time.time", return_value=ahora):
+            r1 = noticias.construir_radar(
+                categorias, 7, 3, 8, reg, usar_temas=False, cache_http=cache
+            )
+        self.assertEqual([n["titulo"] for n in r1["categorias"][0]["noticias"]], ["N1", "N2"])
+        self.assertEqual(cache_feeds.obtener(cache, "https://blog.example.com/feed"), (None, None))
+        for n in r1["categorias"][0]["noticias"]:
+            historial.registrar(reg, n)
+
+        # 2ª ejecución: re-lee el feed (sin If-None-Match), entrega N3 y AHORA sí guarda ETag.
+        with mock.patch(
+            "fuentes.urllib.request.urlopen",
+            return_value=RespuestaConCabeceras(rss_tres, etag='"v1"'),
+        ), mock.patch("noticias.time.time", return_value=ahora):
+            r2 = noticias.construir_radar(
+                categorias, 7, 3, 8, reg, usar_temas=False, cache_http=cache
+            )
+        self.assertEqual([n["titulo"] for n in r2["categorias"][0]["noticias"]], ["N3"])
+        self.assertEqual(cache_feeds.obtener(cache, "https://blog.example.com/feed"), ('"v1"', None))
+
 
 if __name__ == "__main__":
     unittest.main()

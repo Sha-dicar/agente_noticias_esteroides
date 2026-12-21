@@ -68,7 +68,7 @@ PALABRAS_TECNOLOGIA = (
     "dispositivo que se envia al espacio",
     "satelite artificial",
     "nave espacial",
-    "transbordador",
+    "transbordador espacial",
     "telescopio",
     "estacion espacial",
     "astronauta",
@@ -141,13 +141,14 @@ def extraer_efemerides(datos):
         paginas = evento.get("pages")
         if not isinstance(paginas, list):
             continue
+        candidatas_evento = []
         for pagina in paginas:
             if not isinstance(pagina, dict):
                 continue
             tema = tema_de(pagina.get("description"))
             enlace = _enlace_de(pagina)
             if tema and enlace:
-                elegibles.append(
+                candidatas_evento.append(
                     {
                         "anio": anio,
                         "texto": texto,
@@ -156,7 +157,16 @@ def extraer_efemerides(datos):
                         "enlace": enlace,
                     }
                 )
-                break
+        if candidatas_evento:
+            preferida = next(
+                (
+                    c
+                    for c in candidatas_evento
+                    if "real madrid" in normalizar(c["articulo"])
+                ),
+                candidatas_evento[0],
+            )
+            elegibles.append(preferida)
     return elegibles
 
 
@@ -184,13 +194,19 @@ def formatear_efemeride(efemeride, dia):
     if not efemeride:
         return None
 
-    anos = dia.year - efemeride["anio"]
+    anio = efemeride["anio"]
+    if anio <= 0:
+        etiqueta_anio = f"{abs(anio)} a. C."
+        anos = dia.year - anio - 1
+    else:
+        etiqueta_anio = str(anio)
+        anos = dia.year - anio
     hace = f" (hace {anos} años)" if anos > 1 else ""
     icono = "⚽" if efemeride["tema"] == "deporte" else "💻"
     lineas = [
         f"<b>📅 Tal día como hoy</b> · {dia.day} {MESES[dia.month - 1]}",
         "",
-        f"{icono} <b>{efemeride['anio']}</b>{hace}: "
+        f"{icono} <b>{etiqueta_anio}</b>{hace}: "
         f"{html.escape(efemeride['texto'], quote=False)}",
     ]
     if efemeride["articulo"]:
