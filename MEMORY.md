@@ -308,7 +308,7 @@ real necesita credenciales configuradas fuera del repositorio.
 - El aspecto visual de las fotos enviadas en el móvil no se ha confirmado.
 
 ## 12. Pendientes
-0. Primera puesta en marcha en el repo nuevo: variable `RADAR_PRODUCCION_ACTIVA=true`, Pages con origen "GitHub Actions", ejecución manual en simulación y comprobar en Telegram real secciones, fotos y quiz.
+0. Primera producción programada (07:17, run 51080107273): 0 de 47 mensajes, "chat not found" (el token funciona; falla el `TELEGRAM_CHAT_ID` o el bot no está en el canal). Corregir el secreto y comprobar en Telegram real secciones, fotos y quiz. Pages queda desactivado hasta crear `RADAR_WEB_ACTIVA=true` (el repo no tiene plan que lo permita).
 1. Confirmar en GitHub que la producción guarda el historial en la rama `historial` y que las ejecuciones programadas no repiten noticias.
 2. Ajustar límites de volumen para producción (`--max-categoria`, `--dias`; fotos sin límite desde el 2026-11-20: valorar si son demasiados mensajes).
 3. Revisar los canales de YouTube configurados.

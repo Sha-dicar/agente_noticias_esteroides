@@ -528,6 +528,8 @@ class TestWorkflow(unittest.TestCase):
         self.assertIn("uses: actions/deploy-pages@v4", self.texto)
         subir = self._bloque("Subir la web como artefacto de Pages")
         self.assertIn("continue-on-error: true", subir)
+        # Pages solo se usa si el usuario lo activa (necesita repo público o plan de pago).
+        self.assertIn("vars.RADAR_WEB_ACTIVA == 'true'", subir)
         self.assertIn("needs.radar.outputs.web == 'si'", self.texto)
 
     def test_secciones_y_momento_validados(self):

@@ -312,9 +312,10 @@ jobs:
 
       - name: Subir la web como artefacto de Pages
         id: subir_web
-        # No hace fallar la ejecución: si Pages no está activado o algo va mal,
-        # el boletín de Telegram ya se ha enviado igualmente.
-        if: always() && steps.modo.outputs.modo != 'desactivado' && hashFiles('publico/index.html') != ''
+        # Solo con la variable de repositorio RADAR_WEB_ACTIVA=true (Pages
+        # necesita un repositorio público o un plan de pago). No hace fallar la
+        # ejecución: el boletín de Telegram ya se ha enviado igualmente.
+        if: always() && vars.RADAR_WEB_ACTIVA == 'true' && steps.modo.outputs.modo != 'desactivado' && hashFiles('publico/index.html') != ''
         continue-on-error: true
         uses: actions/upload-pages-artifact@v4
         with:

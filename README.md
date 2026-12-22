@@ -41,7 +41,7 @@ python noticias.py --telegram-simular --sin-historial --no-guardar --secciones t
 
 ## Web
 
-`--web CARPETA` genera la web (también `python web.py --salida publico`). El workflow la publica en GitHub Pages: en el repositorio, Settings > Pages > Source: **GitHub Actions**.
+`--web CARPETA` genera la web (también `python web.py --salida publico`). El workflow la publica en GitHub Pages solo con la variable `RADAR_WEB_ACTIVA=true` y Pages activado (Settings > Pages > Source: **GitHub Actions**; necesita repositorio público o plan de pago).
 
 ## Telegram
 
@@ -100,7 +100,8 @@ días sin actividad en el repositorio.
 3. Ejecutar el workflow a mano en modo `simulacion`.
 4. Configurar `RADAR_PRODUCCION_ACTIVA=true` solo cuando se quiera activar el
    envío programado.
-5. Activar GitHub Pages con origen "GitHub Actions" para publicar la web.
+5. (Opcional) Publicar la web: activar GitHub Pages con origen "GitHub Actions"
+   (repositorio público o plan de pago) y crear la variable `RADAR_WEB_ACTIVA=true`.
 
 ## Archivos
 
