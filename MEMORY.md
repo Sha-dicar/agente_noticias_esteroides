@@ -37,6 +37,9 @@ con datos raros y simulación real).
   radar (lectura, claves_del_dia, palabras_del_dia, semana, hace_una_semana,
   clickbait, salud_fuentes, bulos) y buenos_dias. Lista viva:
   `python noticias.py --listar-secciones`.
+- Decisión del usuario: `nacimientos` ("Hoy cumplirían años") desactivada en
+  `config.json`; en su lugar `juegos_gratis` (Epic + sorteos de Steam) sale
+  todas las tardes (antes solo jueves y viernes), con su ORDEN 58.
 - **Web estática** (`web.py` + `web_extras.py`, `--web CARPETA`): portada,
   boletín con quiz interactivo, hemeroteca con buscador, estadísticas con SVG
   hechos en Python, minijuego, feed Atom, EPUB semanal, manifest PWA. Sin CDNs;

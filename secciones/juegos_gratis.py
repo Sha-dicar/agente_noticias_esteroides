@@ -6,7 +6,8 @@ Fuentes (públicas, gratuitas y sin clave):
   decir, precio final 0 %); las promociones futuras van a "próximamente".
 - GamerPower: sorteos de juegos de Steam ordenados por popularidad (máx. 3).
 
-Sale los jueves y viernes por la tarde, cuando Epic cambia su juego gratis.
+Sale todas las tardes, en el hueco que antes ocupaba "Hoy cumplirían años"
+(Epic cambia su juego gratis los jueves; los sorteos de Steam cambian a diario).
 Si el primer juego de Epic tiene imagen horizontal https, se envía como foto.
 """
 
@@ -23,8 +24,7 @@ ID = "juegos_gratis"
 TITULO = "🎮 Juegos gratis"
 DESCRIPCION = "Juegos gratis de Epic (ahora y próximos) y sorteos de Steam (GamerPower)"
 MOMENTOS = ("tarde",)
-DIAS_SEMANA = (3, 4)  # jueves y viernes
-ORDEN = 80
+ORDEN = 58  # el sitio de nacimientos, desactivada en config.json
 
 URL_EPIC = (
     "https://store-site-backend-static.ak.epicgames.com/freeGamesPromotions"

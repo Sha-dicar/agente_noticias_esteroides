@@ -124,7 +124,7 @@
     }
   },
   "secciones": {
-    "desactivadas": [],
+    "desactivadas": ["nacimientos"],
     "tiempo": {"ciudades": [{"nombre": "Madrid", "lat": 40.4168, "lon": -3.7038}]},
     "calidad_aire": {"ciudades": [{"nombre": "Madrid", "lat": 40.4168, "lon": -3.7038}]},
     "festivos": {"comunidad": "ES-MD"},
