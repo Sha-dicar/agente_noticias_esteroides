@@ -49,7 +49,7 @@ con datos raros y simulación real).
 - Workflow: en ejecuciones programadas `--secciones auto` con el momento sacado
   del cron (07:17 mañana, 15:17 tarde, 23:17 noche); en manual se eligen
   `secciones` y `momento`.
-- Suite: ~1.500 tests (`python -B -m unittest discover -q`).
+- Suite: 1.616 tests el 2026-12-22 (`python -B -m unittest discover -q`).
 - Limitaciones: carburantes no se pudo comprobar en vivo (la API del Ministerio
   daba HTTP 503); Newtral da 403 (desactivada en bulos); Open Notify es poco
   fiable (espacio_ahora omite esa línea si falla); claves_del_dia aporta poco
@@ -104,7 +104,7 @@ typecheck.
 - **`filtros.py`** — Filtros puros: `esta_excluida` (`excluir`), `coincide_titulo_o_medio` (`temas_excluir`) y `motivo_descarte_contenido` con sus expresiones (comerciales, pasatiempos, quizzes, directos, guías y ofertas de videojuegos).
 - **`presentacion.py`** — Salida por terminal del radar (`mostrar_radar`, `mostrar_noticia`, avisos, `mostrar_dormidas`/`DIAS_FUENTE_DORMIDA`, descartes de `--detalle`, recortes) y `hace_cuanto`, que también usa el formato de Telegram. `construir_radar()` calcula sin imprimir; `mostrar_radar()` presenta y recorta.
 - **`fuentes.py`** — Red y normalización. `descargar_datos` (bytes, código HTTP y motivo) es la descarga común del radar y de `comprobar_feeds.py`; `descargar_feed` la usa y analiza con feedparser. Descarga con `urllib` (timeout 15 s y `User-Agent` propio), descomprime gzip (con tope de 5 MB tanto en la lectura como en lo descomprimido; si se supera, la fuente falla con un motivo claro), interpreta con feedparser y distingue fallos de red, HTTP o XML. Limpia HTML conservando párrafos (con una segunda pasada que decodifica entidades escapadas dos veces, como `&amp;nbsp;` de Marca, salvo `lt`, `gt` y `amp`), elige la descripción más larga, extrae imágenes HTTPS válidas (descarta las que declaran en la URL un ancho menor de 400 px: `/standard/N/`, `/ws/N/` de BBC, sufijos `_NxM.jpg` / `-NxM.jpg` de Marca y WordPress y parámetros de consulta `s`, `size`, `w`, `width`, `maxwidth` (entero) y `resize`, `fit` (`ancho,alto`), como los avatares `?s=60` de GitHub y `?resize=395%2C112` de Jetpack; comprobado en el feed real de OpenCode releases, cuyas 10 entradas traían el avatar como `media_thumbnail`; sin red, así que no detecta miniaturas sin pista en la URL) y genera claves de enlace y título. Normaliza también las entradas de Google News (`normalizar_entrada_google_news`: quita del título el sufijo " - Medio", la fuente es el medio real y la descripción queda vacía).
-- **`historial.py`** — Persistencia JSON. `cargar()` devuelve un historial vacío si no existe o está corrupto (el corrupto se aparta). Compara por enlace o título (`crear_indice` prepara conjuntos de claves para hacerlo sin recorrer el historial), registra en memoria, purga entradas de más de 90 días o con fecha ilegible y guarda con archivo temporal y `os.replace`.
+- **`historial.py`** — Persistencia por meses (desde el 2026-12-22): carpeta `datos/historial/` con `AAAA-MM.jsonl` (mes en UTC) y una noticia por línea. `cargar()` solo lee: abre los meses de los últimos `DIAS_HISTORIAL = 180` días, salta con aviso las líneas ilegibles y suma el `historial.json` antiguo si existe junto a la carpeta. `registrar()` apunta la noticia también en `registro["nuevas"]` y `guardar()` solo añade esas al final de su mes (archivo temporal y `os.replace`). Los meses viejos no se borran. La ruta antigua `X.json` equivale a la carpeta `X`. Compara por enlace o título (`crear_indice`).
 - **`formato_telegram.py`** — Formateador puro (solo reutiliza de `fuentes.py` la validación `url_imagen_valida`). Convierte el radar en mensajes HTML (solo `b`, `i`, `a`), selecciona fotos, calcula captions, agrupa texto sin partir noticias y añade un resumen. Valida enlaces y no imprime, no usa red ni lee credenciales.
 - **`telegram_texto.py`** — Mide texto visible: interpreta entidades, ignora etiquetas y cuenta unidades UTF-16; los emojis fuera del BMP cuentan dos. Límites: 4.096 texto, 1.024 caption y 3.800 agrupación.
 - **`telegram_envio.py`** — Envío con la Bot API y librería estándar. Lee credenciales de variables de entorno o de un archivo local fuera del repositorio. Envía `sendMessage` con HTML y `link_preview_options`, y `sendPhoto` con caption. Ante un 429 lee `parameters.retry_after`, espera (tope 90 s para absorber el control antiflood por minuto en ráfagas largas de radar + porra; por defecto 5 s si falta) y reintenta una sola vez; si pide más de 90 s no reintenta (ni lanza `fallback_texto` encima si el 429 fue en `sendPhoto`). Redacta errores sin URL ni token, no se detiene al primer fallo y una foto rechazada cae a texto. `noticias_entregadas()` decide qué se registra.
@@ -118,9 +118,9 @@ typecheck.
 - **`seguidos.py`** — Valida la clave `seguidos` de `config.json`, normaliza (`normalizar`, también la usa `efemerides.py`), detecta menciones y marca el radar (`marcar_radar`, clave `seguido` en cada noticia que la presentación pinta con ⭐).
 - **`porra.py`** — Porra semanal v2 con 3 temáticas diferenciadas (`euroliga`, `premier`, `resto`): migración automática v1→v2, partidos de la semana (Euroliga + ESPN día a día sin rangos), cierre progresivo con caché local por `(liga, día)` y tolerancia a fallos transitorios de `stopPoll`, mini-resumen diario, balance semanal + acumulado por temática, apertura semanal y simulación. `telegram_envio.py` valida límites UTF-16 en `enviar_encuesta` (`sendPoll`) y `cerrar_encuesta` (`stopPoll`); `noticias.ejecutar_porra` lo orquesta todo.
 - **`cache_feeds.py`** — Caché HTTP condicional (`ETag` / `Last-Modified`, por defecto `datos/cache_feeds.json`, purga a 90 días, guardado atómico). `fuentes.descargar_feed_condicional` envía `If-None-Match`/`If-Modified-Since` y trata `HTTP 304 Not Modified` como sin cambios (0 bytes, 0 parseo XML, 0 errores). Solo cachea feeds directos activos que no dejaron noticias pendientes por tope de fuente o categoría (como `sorpresa`) ni están dormidos, para que las noticias restantes sigan rotando en las ejecuciones de tarde/noche. Se controla con `--cache-feeds` y `--sin-cache` (desactivada con `--sin-historial`; no escribe en `--no-guardar`/`--telegram-simular` ni si falla algún mensaje obligatorio de Telegram). En GitHub Actions se persiste en la rama `historial`.
-- **Pruebas** — Treinta archivos `test_*.py` con mocks, sin red ni credenciales reales. `python -B -m unittest discover -q` con `.venv` terminó el 2026-12-21 con `Ran 910 tests` y `OK`. Con el `python` global (sin feedparser) fallan los imports.
+- **Pruebas** — 86 archivos `test_*.py` con mocks, sin red ni credenciales reales. `python -B -m unittest discover -q` con `.venv` terminó el 2026-12-22 con 1.616 tests y `OK`. `test_historial_independiente.py` y `test_validacion_independiente.py` los escribieron agentes distintos del autor del código (norma del usuario: antes de cada commit, pruebas nuevas de un agente distinto). Con el `python` global (sin feedparser) fallan los imports.
 - **`docs/decisiones.md`** — Registro de decisiones y notas fechadas.
-- **`datos/`** — Carpeta local ignorada por Git; contiene `historial.json`, que se crea o actualiza solo al guardar.
+- **`datos/`** — Carpeta local ignorada por Git; contiene `historial/` (un archivo por mes), que se crea o actualiza solo al guardar.
 
 ## 4. Flujo de ejecución
 **Modo temas:** se activa al pasar temas. Construye la URL de Google News,
@@ -183,8 +183,8 @@ noticia contiene `titulo`, `enlace`, `fuente`, `categoria`, `fecha` (timestamp
 UTC o `None`), `descripcion`, `imagen` (HTTPS o `None`), `tipo` e `idioma`; ya no se
 conservan `published_parsed` ni `updated_parsed`. `procesar_fuente()` devuelve un
 diccionario por fuente (`noticias`, `sin_fecha`, `excluidas`, `ya_vistas`,
-`duplicadas`, `contenido`, `dormida` y `motivo`). El historial es
-`{"version": 1, "noticias": [...]}`; cada entrada guarda `clave_enlace`,
+`duplicadas`, `contenido`, `dormida` y `motivo`). El historial en memoria es
+`{"version": 1, "noticias": [...]}` (más `nuevas`, lo pendiente de escribir); cada entrada, una línea en el disco, guarda `clave_enlace`,
 `clave_titulo`, `titulo`, `fuente`, `categoria` y `visto` (ISO UTC).
 
 ## 6. Historial y duplicados
@@ -196,7 +196,7 @@ vista”. Si el enlace o el título es solo un marcador (`(sin enlace)` o
 conjuntos: las noticias sin enlace no se confunden entre sí. Una noticia sin
 ninguna de las dos claves no se puede deduplicar ni reconocer en el historial.
 El historial puede contener `null` en las claves, y las entradas antiguas con
-el marcador como texto no bloquean nada y caducan a los 90 días.
+el marcador como texto no bloquean nada y caducan a los 180 días.
 
 **Índice del historial:** `construir_radar` prepara una sola vez por ejecución
 (`preparar_indice_historial`) los conjuntos de claves de enlace y título
@@ -206,10 +206,9 @@ calculadas (para `historia_ya_entregada`), y lo comparte entre las fuentes. Sin
 índice, ambas funciones recorren el historial como antes, con el mismo
 resultado. Medido con un historial sintético de 10.800 entradas y 400
 candidatas: unos 2,6 s sin índice (la comparación con cualquier categoría
-encareció `historia_ya_entregada`) y 0,02 s con índice. El formato de
-`historial.json` no cambia.
+encareció `historia_ya_entregada`) y 0,02 s con índice.
 
-`--historial RUTA` cambia el archivo (por defecto `datos/historial.json`);
+`--historial RUTA` cambia la carpeta (por defecto `datos/historial`);
 `--sin-historial` no carga ni guarda; `--no-guardar` filtra pero no modifica.
 `quitar_duplicadas()` limpia dentro de cada fuente; los conjuntos de enlaces y
 títulos elegidos evitan repetir entre categorías.
@@ -263,7 +262,7 @@ por el usuario; aspecto visual de las fotos en el móvil sin confirmar.
 - Horarios: 07:17, 15:17 y 23:17 (Europe/Madrid). GitHub puede retrasarlos.
 - Manual: por defecto `simulacion` e `historial=no`; `produccion` e historial se eligen a mano. Programado: con `RADAR_PRODUCCION_ACTIVA=true` produce con `historial=si`; si no, queda desactivado. Los límites del workflow están en `RADAR_LIMITES` (`--max-categoria 10 --dias 2`). Sin `--imagenes`: cada noticia con imagen válida va como foto individual y solo las que no tienen imagen van agrupadas en texto (en la simulación del 2026-11-20, 32 fotos en una ejecución). Antes se usaba `--imagenes 2`, que dejaba casi todo en texto. Resultados de fútbol: la ejecución programada de las 07:17 añade `--resultados` (se reconoce por `github.event.schedule`, que llega al script como `EVENTO_CRON`); las de 15:17 y 23:17 no. En las manuales hay un input `resultados` (por defecto `no`). El argumento llega a los comandos como `$RADAR_RESULTADOS`, vacío cuando no toca (comprobado con tests estáticos; que `github.event.schedule` traiga exactamente `17 7 * * *` con `timezone` **sin verificar en GitHub**). Tendencias (2026-12-02): igual, pero solo en la ejecución programada de las 23:17 (`17 23 * * *`), con input manual `tendencias` (por defecto `no`) y argumento `$RADAR_TENDENCIAS` (tests estáticos; **sin verificar en GitHub**). Efeméride y porra (2026-12-02): solo en la de las 07:17, con inputs manuales `efemeride` y `porra` (por defecto `no`) y argumentos `$RADAR_EFEMERIDE` y `$RADAR_PORRA`. La porra solo se pasa en producción con historial: el comando añade `--porra-archivo "$GITHUB_WORKSPACE/historial-repo/datos/porra.json"` y el paso "Guardar historial en la rama" añade también `datos/porra.json` si existe; sin historial no se abren encuestas que luego no se podrían cerrar (tests estáticos; **sin verificar en GitHub**).
 - Los valores externos (`inputs.modo`, `inputs.historial`, `vars.RADAR_PRODUCCION_ACTIVA`) llegan al paso "Determinar modo" por `env:` y se usan como `"$VARIABLE"`, sin insertarse en el script de bash (comprobado solo con tests estáticos; sin verificar en GitHub).
-- Producción con `historial=si`: descarga (`fetch-depth: 1`) y valida la rama `historial` (tanto `datos/historial.json` como `datos/porra.json` si existe), envía por Telegram (capturando `stdout` en `$RUNNER_TEMP/radar.log` para resumir mensajes enviados, detalle de mensajes fallidos, fuentes con error, dormidas y avisos en `GITHUB_STEP_SUMMARY`) y sube el historial con commit y push sin force push. `Determinar modo` imprime y publica también `EVENTO_CRON` (`cron`). Sin historial: ejecuta `--sin-historial --no-guardar` y no descarga ni guarda. Si falla el guardado o el push, falla la ejecución. Si el radar falla tras entregar, se intenta guardar y después se marca el fallo. Sin noticias nuevas no se reescribe. Confirmado por ejecución real del usuario (2026-12-11, `17 23 * * *`): `github.event.schedule` coincide con el cron y activa `tendencias=si`, y el historial se persiste con commit en la rama `historial`. Las 4 fuentes alojadas en `*.substack.com` (`datos`) reciben `HTTP 403` desde los runners de GitHub Actions aunque responden bien en local.
+- Producción con `historial=si`: descarga (`fetch-depth: 1`) y valida la rama `historial` (la carpeta `datos/historial/` o el `datos/historial.json` antiguo, y `datos/porra.json` si existe; una línea ilegible es un aviso, un mes sin ninguna línea buena detiene el envío), envía por Telegram (capturando `stdout` en `$RUNNER_TEMP/radar.log` para resumir mensajes enviados, detalle de mensajes fallidos, fuentes con error, dormidas y avisos en `GITHUB_STEP_SUMMARY`) y sube el historial con commit y push sin force push. `Determinar modo` imprime y publica también `EVENTO_CRON` (`cron`). Sin historial: ejecuta `--sin-historial --no-guardar` y no descarga ni guarda. Si falla el guardado o el push, falla la ejecución. Si el radar falla tras entregar, se intenta guardar y después se marca el fallo. Sin noticias nuevas no se reescribe. Confirmado por ejecución real del usuario (2026-12-11, `17 23 * * *`): `github.event.schedule` coincide con el cron y activa `tendencias=si`, y el historial se persiste con commit en la rama `historial`. Las 4 fuentes alojadas en `*.substack.com` (`datos`) reciben `HTTP 403` desde los runners de GitHub Actions aunque responden bien en local.
 - **Rama `historial`: creada y publicada (2026-11-20) con `datos/historial.json` vacío.**
 - **Variable `RADAR_PRODUCCION_ACTIVA=true`: creada; las ejecuciones programadas producen.**
 - **Primera ejecución manual en producción con `historial=si` (2026-11-20): los mensajes llegaron a Telegram según el usuario. Sin confirmar todavía que "Guardar historial" hiciera el commit en la rama `historial`.**
@@ -312,7 +311,7 @@ real necesita credenciales configuradas fuera del repositorio.
 
 ## 12. Pendientes
 0. Primera producción programada (07:17, run 51080107273): 0 de 47 mensajes, "chat not found" (el token funciona; falla el `TELEGRAM_CHAT_ID` o el bot no está en el canal). Corregir el secreto y comprobar en Telegram real secciones, fotos y quiz. Pages queda desactivado hasta crear `RADAR_WEB_ACTIVA=true` (el repo no tiene plan que lo permita).
-1. Confirmar en GitHub que la producción guarda el historial en la rama `historial` y que las ejecuciones programadas no repiten noticias.
+1. Historial: el push a la rama `historial` funciona (commit `8f427ed` del 2026-12-22, solo con `porra.json`), pero aún no se ha guardado ninguna noticia porque no se entrega ninguna (ver 0). Cuando Telegram funcione, confirmar que aparece `datos/historial/2026-12.jsonl` y que no se repiten noticias. El formato mensual está comprobado con **tests automáticos**, un radar real con historial temporal y los scripts del workflow contra una copia local de la rama; en GitHub **sin verificar**.
 2. Ajustar límites de volumen para producción (`--max-categoria`, `--dias`; fotos sin límite desde el 2026-11-20: valorar si son demasiados mensajes).
 3. Revisar los canales de YouTube configurados.
 4. Estadísticas de salud de fuentes: hecho como sección `salud_fuentes` (lunes por la mañana).

@@ -605,6 +605,28 @@ class TestMain(unittest.TestCase):
             with open(os.path.join(salida2, "index.html"), encoding="utf-8") as f:
                 self.assertIn("Nuevo procesador", f.read())
 
+    def test_main_con_carpeta_de_historial_y_sin_ella(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            carpeta = os.path.join(tmp, "historial")
+            salida = os.path.join(tmp, "sitio")
+            with unittest.mock.patch("builtins.print") as imprimir:
+                self.assertEqual(web.main(["--salida", salida,
+                                           "--historial", carpeta]), 0)
+            self.assertIn("no existe", str(imprimir.call_args_list))
+
+            ahora = datetime.now(timezone.utc).isoformat()
+            entrada = dict(historial_de_prueba()["noticias"][0], visto=ahora,
+                           titulo="Titular mensual")
+            os.makedirs(carpeta)
+            with open(os.path.join(carpeta, ahora[:7] + ".jsonl"), "w",
+                      encoding="utf-8") as f:
+                f.write(json.dumps(entrada) + "\n")
+            with unittest.mock.patch("builtins.print"):
+                self.assertEqual(web.main(["--salida", salida,
+                                           "--historial", carpeta]), 0)
+            with open(os.path.join(salida, "archivo.html"), encoding="utf-8") as f:
+                self.assertIn("Titular mensual", f.read())
+
     def test_main_datos_inexistente(self):
         with tempfile.TemporaryDirectory() as tmp:
             with unittest.mock.patch("builtins.print"):

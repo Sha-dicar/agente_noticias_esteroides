@@ -1233,8 +1233,8 @@ def main():
         default=historial.RUTA_POR_DEFECTO,
         metavar="RUTA",
         help=(
-            "archivo de historial del radar "
-            "(por defecto: datos/historial.json)"
+            "carpeta del historial del radar, con un archivo por mes "
+            "(por defecto: datos/historial)"
         ),
     )
     parser.add_argument(

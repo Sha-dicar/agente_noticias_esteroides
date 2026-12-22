@@ -27,7 +27,7 @@ Interfaz para noticias.py / el workflow:
 
 Prueba en local (sin red; no modifica el historial, solo lo lee):
 
-    python web.py --salida publico --historial datos/historial.json
+    python web.py --salida publico --historial datos/historial
     python web.py --salida publico --datos publico/datos.json
 
 Seguridad: todo el texto de las noticias viene de fuera, así que se escapa
@@ -1556,19 +1556,22 @@ def main(argumentos=None):
     parser.add_argument("--salida", default="publico",
                         help="carpeta donde se escribe la web (por defecto: publico)")
     parser.add_argument("--historial",
-                        help="historial JSON para la hemeroteca (solo se lee)")
+                        help="carpeta del historial para la hemeroteca (solo se lee)")
     parser.add_argument("--datos",
                         help="datos.json de una generación anterior (radar y secciones)")
     opciones = parser.parse_args(argumentos)
 
     registro = None
     if opciones.historial:
-        # Se lee directamente (no con historial.cargar) para no renombrar
-        # nunca el archivo aunque esté corrupto: aquí solo se consulta.
-        registro, problema = leer_json(opciones.historial)
-        if problema:
-            print(f"Aviso: {problema}; la hemeroteca saldrá vacía.")
-            registro = None
+        # Se importa aquí y no arriba porque historial.py necesita feedparser
+        # (a través de fuentes.py) y el resto de la web no. cargar() solo lee.
+        import historial
+
+        if historial.existe(opciones.historial):
+            registro = historial.cargar(opciones.historial)
+        else:
+            print(f"Aviso: no existe '{opciones.historial}'; "
+                  "la hemeroteca saldrá vacía.")
 
     radar, secciones = RADAR_VACIO, None
     if opciones.datos:

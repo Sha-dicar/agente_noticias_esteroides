@@ -111,3 +111,5 @@
 - Web con CSP estricta (huellas sha256) porque muestra texto de terceros.
 - Quiz de Telegram (`sendPoll` tipo `quiz`) para los juegos: no necesita leer respuestas del usuario (sin `getUpdates`).
 - Validación cruzada: cada pieza la revisó un agente distinto del que la escribió, con fuzz de datos raros; se encontraron y arreglaron decenas de excepciones con fechas absurdas, tipos inesperados y NaN.
+- Historial por meses: `datos/historial/AAAA-MM.jsonl`, una noticia por línea, en la misma rama `historial`; sustituye al `datos/historial.json` único. Motivo: simulando un año con 90 noticias inventadas al día, la rama ocupaba unos 143 MB con el JSON reescrito tres veces al día y unos 7 MB añadiendo líneas; además una línea rota no estropea el resto. Se cargan 180 días (elegido por el usuario; antes 90) y los meses viejos no se borran. El JSON antiguo se sigue leyendo, sin migrarlo. Descartado SQLite: es binario y Git lo gestiona peor.
+- `salud_fuentes` deja de avisar de una fuente callada a los 90 días: con 180 días de historial, las que se quitan de `config.json` taparían los avisos recientes.

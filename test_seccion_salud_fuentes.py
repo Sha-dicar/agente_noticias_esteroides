@@ -69,6 +69,20 @@ class PruebasSaludFuentes(unittest.TestCase):
         texto = seccion.generar(ctx(None, registro))["texto"]
         self.assertIn("Callada", texto)
 
+    def test_fuente_callada_hace_meses_deja_de_avisar(self):
+        # El historial recuerda 180 días, pero a los 90 ya no se insiste:
+        # suele ser una fuente que se quitó de config.json.
+        for dias, avisa in ((90, True), (91, False)):
+            with self.subTest(dias=dias):
+                registro = {"noticias": [entrada("Vieja", dias)] * 3}
+                resultado = seccion.generar(ctx(registro=registro))
+                self.assertEqual(resultado is not None, avisa)
+
+    def test_las_entregas_antiguas_no_cuentan_para_el_minimo(self):
+        # Tres entregas en 150 días: nunca fue una fuente habitual.
+        registro = {"noticias": [entrada("Lenta", d) for d in (20, 80, 150)]}
+        self.assertIsNone(seccion.generar(ctx(registro=registro)))
+
     def test_medios_de_google_news_no_se_avisan(self):
         # Un medio que llegaba por Google News no es un feed nuestro: si deja
         # de salir no hay nada que revisar con comprobar_feeds.py.

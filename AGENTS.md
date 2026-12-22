@@ -30,7 +30,7 @@ Bot personal de noticias en Python 3.12 (Windows, PowerShell) que manda boletine
 - No leas, imprimas ni pidas tokens, contraseñas o archivos `.env`. Los secretos viven fuera del proyecto (o en los secretos de GitHub).
 - No incluyas tokens, contraseñas, claves API ni credenciales en ningún archivo versionado.
 - No envíes mensajes reales (Telegram, correo): en pruebas usa siempre `--telegram-simular`. Leer APIs públicas para probar sí está permitido.
-- En pruebas del radar usa `--no-guardar` (o `--sin-historial`) para no alterar `datos/historial.json`.
+- En pruebas del radar usa `--no-guardar` (o `--sin-historial`) para no alterar `datos/historial/`.
 - Git: solo cuando el usuario lo pida expresamente. Nunca `push --force` ni reescribir historia. El remoto es `https://github.com/Sha-dicar/agente_noticias_esteroides`.
 
 ## Estructura

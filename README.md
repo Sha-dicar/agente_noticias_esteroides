@@ -75,9 +75,11 @@ días sin actividad en el repositorio.
   programadas con la variable de repositorio `RADAR_PRODUCCION_ACTIVA=true`.
 - Los secretos `TELEGRAM_BOT_TOKEN` y `TELEGRAM_CHAT_ID` se pasan solo al paso de
   envío real. No se usan en simulación ni en las pruebas.
-- El historial persistente vive en la rama `historial`, en
-  `datos/historial.json`. El workflow lo descarga antes del envío y lo sube
-  después; no usa force push.
+- El historial persistente vive en la rama `historial`, en la
+  carpeta `datos/historial/`, con un archivo por mes (`2026-12.jsonl`) y una
+  noticia por línea. El workflow la descarga antes del envío y la sube después;
+  no usa force push. Se cargan los últimos 180 días; los meses anteriores se
+  conservan. Un `datos/historial.json` antiguo se sigue leyendo.
 - Si el radar termina con errores, el workflow intenta guardar el historial
   entregado y después marca la ejecución como fallida.
 - La rama `historial` debe existir antes del primer uso. El workflow no la crea.
@@ -86,7 +88,8 @@ días sin actividad en el repositorio.
 
 ### Puesta en marcha
 
-1. Crear la rama huérfana `historial` con `datos/historial.json`:
+1. Crear la rama huérfana `historial` con un `datos/historial.json` vacío (el
+   radar crea después la carpeta `datos/historial/`):
 
    ```json
    {
@@ -118,7 +121,7 @@ días sin actividad en el repositorio.
 - `tendencias.py`: búsquedas en tendencia en España de Google Trends (`--tendencias`).
 - `efemerides.py`: efeméride de deporte o tecnología de Wikipedia (`--efemeride`).
 - `porra.py`: porra semanal en 3 temáticas (Euroliga Real Madrid, Premier League y Resto) con estadísticas diferenciadas (`--porra`, estado en `datos/porra.json`).
-- `historial.py`: historial local de noticias vistas (`datos/historial.json`).
+- `historial.py`: historial local de noticias vistas (`datos/historial/`, un archivo por mes).
 - `formato_telegram.py`, `telegram_texto.py` y `telegram_envio.py`: formato HTML, conteo UTF-16 y envío por Bot API.
 - `config.json`: seguidos, 8 categorías, temas y 53 fuentes.
 - `feeds_candidatos.txt`, `comprobar_feeds.py` y `diagnostico_contenido.py`: catálogo y herramientas de diagnóstico.

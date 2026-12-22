@@ -1,14 +1,26 @@
-"""Historial local de las noticias que ya ha mostrado el radar."""
+"""Historial de las noticias que ya ha mostrado el radar.
+
+Se guarda en una carpeta con un archivo por mes (`datos/historial/2026-12.jsonl`)
+y una noticia por línea. Así cada ejecución solo añade líneas al final del mes
+actual: Git ocupa mucho menos que reescribiendo un JSON enorme y una línea
+estropeada no estropea el resto. Los meses viejos no se borran; simplemente no
+se cargan cuando pasan de DIAS_HISTORIAL.
+
+Antes todo iba en un único `datos/historial.json`. Si ese archivo existe junto a
+la carpeta, se sigue leyendo (sus noticias caducan solas), pero ya no se escribe.
+"""
 
 import json
 import os
+import re
 from datetime import datetime, timedelta, timezone
 
 import fuentes
 
 
-DIAS_HISTORIAL = 90
-RUTA_POR_DEFECTO = os.path.join("datos", "historial.json")
+DIAS_HISTORIAL = 180  # días que se cargan para no repetir noticias
+RUTA_POR_DEFECTO = os.path.join("datos", "historial")
+PATRON_MES = re.compile(r"\d{4}-\d{2}\.jsonl")
 
 
 def nuevo():
@@ -16,50 +28,98 @@ def nuevo():
     return {"version": 1, "noticias": []}
 
 
-def _renombrar_corrupto(ruta):
-    """Aparta un historial corrupto para no perderlo ni sobrescribirlo."""
-    marca = datetime.now().strftime("%Y%m%d-%H%M%S")
-    directorio = os.path.dirname(ruta) or "."
-    destino = os.path.join(directorio, f"historial.corrupto-{marca}.json")
-    try:
-        os.replace(ruta, destino)
-    except OSError as error:
-        print(
-            f"Aviso: no se pudo renombrar el historial corrupto '{ruta}': "
-            f"{error}"
-        )
-        return
-    print(
-        f"Aviso: el historial '{ruta}' estaba corrupto; se ha movido a "
-        f"'{destino}'."
-    )
+def separar_rutas(ruta):
+    """Devuelve (carpeta mensual, archivo único antiguo) para una ruta.
 
-
-def cargar(ruta):
-    """Carga el historial; si no existe o está corrupto, devuelve uno vacío.
-
-    No crea el archivo ni su carpeta: eso solo ocurre al guardar. Así,
-    --no-guardar nunca deja un historial nuevo por accidente.
+    Acepta también la ruta antigua: "datos/historial.json" equivale a
+    "datos/historial", para que los comandos de siempre sigan funcionando.
     """
+    if ruta.lower().endswith(".json"):
+        ruta = ruta[:-len(".json")]
+    carpeta = ruta.rstrip("/\\")
+    return carpeta, carpeta + ".json"
+
+
+def existe(ruta):
+    """Indica si hay algo guardado, en el formato mensual o en el antiguo."""
+    carpeta, antiguo = separar_rutas(ruta)
+    return os.path.isdir(carpeta) or os.path.isfile(antiguo)
+
+
+def _leer_antiguo(ruta):
+    """Noticias del antiguo historial.json, o [] si no existe o no se entiende."""
     try:
         with open(ruta, encoding="utf-8") as archivo:
             datos = json.load(archivo)
     except FileNotFoundError:
-        return nuevo()
-    except json.JSONDecodeError as error:
-        print(f"Aviso: el historial '{ruta}' no es un JSON válido: {error}.")
-        _renombrar_corrupto(ruta)
-        return nuevo()
+        return []
+    except (OSError, ValueError, RecursionError) as error:
+        print(f"Aviso: no se pudo leer el historial antiguo '{ruta}': {error}")
+        return []
+    if not isinstance(datos, dict) or not isinstance(datos.get("noticias"), list):
+        print(f"Aviso: el historial antiguo '{ruta}' no tiene el formato esperado.")
+        return []
+    return datos["noticias"]
+
+
+def _leer_mes(ruta):
+    """Noticias de un archivo mensual; las líneas ilegibles se saltan."""
+    try:
+        with open(ruta, "rb") as archivo:
+            contenido = archivo.read()
     except OSError as error:
         print(f"Aviso: no se pudo leer el historial '{ruta}': {error}")
-        return nuevo()
+        return []
 
-    if not isinstance(datos, dict) or not isinstance(datos.get("noticias"), list):
-        print(f"Aviso: el historial '{ruta}' no tiene el formato esperado.")
-        _renombrar_corrupto(ruta)
-        return nuevo()
+    noticias = []
+    ilegibles = 0
+    # Se separa en bytes y solo por "\n": str.splitlines() cortaría también por
+    # caracteres raros (como U+2028) que pueden venir dentro de un titular.
+    for linea in contenido.split(b"\n"):
+        if not linea.strip():
+            continue
+        try:
+            entrada = json.loads(linea.decode("utf-8"))
+        # ValueError: JSON inválido o bytes que no son UTF-8.
+        # RecursionError: miles de corchetes anidados (archivo manipulado).
+        except (ValueError, RecursionError):
+            entrada = None
+        if isinstance(entrada, dict):
+            noticias.append(entrada)
+        else:
+            ilegibles += 1
+    if ilegibles:
+        print(f"Aviso: {ilegibles} líneas ilegibles en el historial '{ruta}'.")
+    return noticias
 
-    return datos
+
+def cargar(ruta, dias=DIAS_HISTORIAL):
+    """Carga las noticias de los últimos `dias`; vacío si no hay historial.
+
+    Solo lee: no crea, mueve ni modifica nada en el disco. Así, --no-guardar
+    nunca deja un historial nuevo por accidente.
+    """
+    carpeta, antiguo = separar_rutas(ruta)
+    registro = nuevo()
+    registro["noticias"].extend(_leer_antiguo(antiguo))
+
+    # Los nombres "AAAA-MM" se ordenan igual que las fechas, así que basta con
+    # comparar textos para no abrir los meses demasiado viejos.
+    limite = datetime.now(timezone.utc) - timedelta(days=dias)
+    primer_mes = limite.strftime("%Y-%m") + ".jsonl"
+    try:
+        nombres = sorted(os.listdir(carpeta))
+    except FileNotFoundError:
+        nombres = []
+    except OSError as error:
+        print(f"Aviso: no se pudo leer el historial '{carpeta}': {error}")
+        nombres = []
+    for nombre in nombres:
+        if PATRON_MES.fullmatch(nombre) and nombre >= primer_mes:
+            registro["noticias"].extend(_leer_mes(os.path.join(carpeta, nombre)))
+
+    purgar(registro, dias)
+    return registro
 
 
 def crear_indice(registro):
@@ -114,21 +174,25 @@ def esta_vista(noticia, registro, indice=None):
 
 
 def registrar(registro, noticia):
-    """Añade al historial en memoria una noticia que se acaba de mostrar."""
-    registro["noticias"].append(
-        {
-            "clave_enlace": fuentes.clave_enlace(noticia["enlace"]),
-            "clave_titulo": fuentes.clave_titulo(noticia["titulo"]),
-            "titulo": noticia["titulo"],
-            "fuente": noticia["fuente"],
-            "categoria": noticia["categoria"],
-            "visto": datetime.now(timezone.utc).isoformat(),
-        }
-    )
+    """Añade al historial en memoria una noticia que se acaba de mostrar.
+
+    También la apunta en `nuevas`, la lista de lo que falta por escribir en el
+    disco: guardar() solo añade esas, sin tocar lo que ya estaba.
+    """
+    entrada = {
+        "clave_enlace": fuentes.clave_enlace(noticia["enlace"]),
+        "clave_titulo": fuentes.clave_titulo(noticia["titulo"]),
+        "titulo": noticia["titulo"],
+        "fuente": noticia["fuente"],
+        "categoria": noticia["categoria"],
+        "visto": datetime.now(timezone.utc).isoformat(),
+    }
+    registro["noticias"].append(entrada)
+    registro.setdefault("nuevas", []).append(entrada)
 
 
 def purgar(registro, dias=DIAS_HISTORIAL):
-    """Descarta entradas con más de `dias` días o con fecha ilegible."""
+    """Quita de la memoria (no del disco) lo caducado o con fecha ilegible."""
     limite = datetime.now(timezone.utc) - timedelta(days=dias)
     recientes = []
 
@@ -147,28 +211,62 @@ def purgar(registro, dias=DIAS_HISTORIAL):
     registro["noticias"] = recientes
 
 
-def guardar(registro, ruta):
-    """Purga y escribe el historial; devuelve True solo si lo consigue.
+def _anadir_al_mes(ruta, entradas):
+    """Añade líneas al final de un archivo mensual. Lanza OSError si falla.
 
-    Usa un archivo temporal y os.replace para no dejar el historial a medias.
-    El valor devuelto permite que el programa principal y el workflow
-    distingan una escritura correcta de un fallo de persistencia.
+    Escribe una copia completa en un archivo temporal y la cambia de golpe con
+    os.replace: si algo falla a medias, el archivo bueno queda intacto.
     """
-    purgar(registro)
+    try:
+        with open(ruta, "rb") as archivo:
+            contenido = archivo.read()
+    except FileNotFoundError:
+        contenido = b""
+    # Si la última línea quedó sin terminar, lo nuevo empieza en otra línea.
+    if contenido and not contenido.endswith(b"\n"):
+        contenido += b"\n"
+    for entrada in entradas:
+        linea = json.dumps(entrada, ensure_ascii=False)
+        # "replace" cambia por "?" un carácter imposible de escribir en UTF-8
+        # (medio emoji suelto): mejor eso que quedarse sin guardar nada.
+        contenido += linea.encode("utf-8", errors="replace") + b"\n"
 
-    directorio = os.path.dirname(ruta) or "."
     temporal = ruta + ".tmp"
     try:
-        os.makedirs(directorio, exist_ok=True)
-        with open(temporal, "w", encoding="utf-8") as archivo:
-            json.dump(registro, archivo, ensure_ascii=False, indent=2)
+        with open(temporal, "wb") as archivo:
+            archivo.write(contenido)
         os.replace(temporal, ruta)
-    except OSError as error:
-        print(f"No se pudo guardar el historial '{ruta}': {error}")
+    except OSError:
         try:
             os.remove(temporal)
         except OSError:
             pass
+        raise
+
+
+def guardar(registro, ruta):
+    """Escribe las noticias nuevas; devuelve True solo si lo consigue.
+
+    El valor devuelto permite que el programa principal y el workflow
+    distingan una escritura correcta de un fallo de persistencia.
+    """
+    carpeta, _ = separar_rutas(ruta)
+
+    # Casi siempre es un solo mes; serán dos si la ejecución cruza el cambio.
+    por_mes = {}
+    for entrada in registro.get("nuevas", []):
+        por_mes.setdefault(entrada["visto"][:7], []).append(entrada)
+
+    try:
+        for mes, entradas in sorted(por_mes.items()):
+            os.makedirs(carpeta, exist_ok=True)
+            _anadir_al_mes(os.path.join(carpeta, mes + ".jsonl"), entradas)
+            # Ya están en el disco: si se vuelve a guardar, no se duplican.
+            registro["nuevas"] = [
+                e for e in registro["nuevas"] if e["visto"][:7] != mes
+            ]
+    except OSError as error:
+        print(f"No se pudo guardar el historial '{carpeta}': {error}")
         return False
 
     return True

@@ -27,6 +27,9 @@ ORDEN = 99
 DIAS_SEMANA = (0,)
 
 DIAS_SILENCIO = 14
+# Las entregas más antiguas no cuentan (el historial recuerda más días): así se
+# deja de avisar de fuentes que seguramente ya quitamos de config.json.
+DIAS_OLVIDO = 90
 # Una fuente que entregó 1 o 2 noticias sueltas no "se ha callado": nunca
 # fue habitual.
 MINIMO_ENTREGAS = 3
@@ -133,6 +136,8 @@ def lineas_calladas(registro, ahora, ya_contadas):
         fuente = texto(entrada.get("fuente"))
         visto = fecha_visto(entrada)
         if not fuente or visto is None or es_de_google_news(entrada):
+            continue
+        if (ahora - visto).days > DIAS_OLVIDO:
             continue
         entregas[fuente] += 1
         if fuente not in ultima or visto > ultima[fuente]:

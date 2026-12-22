@@ -1,7 +1,15 @@
-"""Pruebas estáticas del workflow de GitHub Actions."""
+"""Pruebas del workflow de GitHub Actions (estáticas, salvo TestValidarHistorial)."""
 
+import json
+import subprocess
+import sys
+import tempfile
+import textwrap
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
+
+import historial
 
 
 RUTA = (
@@ -215,7 +223,7 @@ class TestWorkflow(unittest.TestCase):
 
         self.assertIn(
             "python -u noticias.py --telegram --historial "
-            '"$GITHUB_WORKSPACE/historial-repo/datos/historial.json" '
+            '"$GITHUB_WORKSPACE/historial-repo/datos/historial" '
             '--porra-archivo "$GITHUB_WORKSPACE/historial-repo/datos/porra.json" '
             '--cache-feeds "$GITHUB_WORKSPACE/historial-repo/datos/cache_feeds.json" '
             "$RADAR_LIMITES",
@@ -313,7 +321,7 @@ class TestWorkflow(unittest.TestCase):
         self.assertIn("ref: historial", self.texto)
         self.assertIn("path: historial-repo", self.texto)
         self.assertIn(
-            "historial-repo/datos/historial.json",
+            "historial-repo/datos/historial",
             self.texto,
         )
         self.assertIn("git push origin HEAD:historial", self.texto)
@@ -483,6 +491,12 @@ class TestWorkflow(unittest.TestCase):
         self.assertIn("if [ -f datos/porra.json ]; then", guardar)
         self.assertIn("git add -f datos/porra.json", guardar)
 
+    def test_la_carpeta_del_historial_se_guarda_en_la_rama(self):
+        guardar = self._bloque("Guardar historial en la rama")
+
+        self.assertIn("if [ -d datos/historial ]; then", guardar)
+        self.assertIn("git add -f datos/historial\n", guardar)
+
     def test_la_cache_de_feeds_se_guarda_en_la_rama(self):
         guardar = self._bloque("Guardar historial en la rama")
 
@@ -538,6 +552,68 @@ class TestWorkflow(unittest.TestCase):
         self.assertIn('case "$secciones" in auto|todas) ;; *) secciones=no ;; esac', modo)
         self.assertIn('case "$momento" in manana|tarde|noche) ;; *) momento=auto ;; esac', modo)
         self.assertNotIn("${{ inputs.secciones }}\n", modo.split("run:")[1])
+
+
+class TestValidarHistorial(unittest.TestCase):
+    """Ejecuta de verdad el script de Python del paso "Validar historial"."""
+
+    def setUp(self):
+        texto = RUTA.read_text(encoding="utf-8")
+        bloque = texto[texto.index("- name: Validar historial"):]
+        inicio = bloque.index("<<'PY'\n") + len("<<'PY'\n")
+        fin = bloque.index("\n          PY\n")
+        self.script = textwrap.dedent(bloque[inicio:fin])
+
+        temporal = tempfile.TemporaryDirectory()
+        self.addCleanup(temporal.cleanup)
+        self.raiz = Path(temporal.name)
+        self.datos = self.raiz / "historial-repo" / "datos"
+        self.datos.mkdir(parents=True)
+
+    def _validar(self):
+        proceso = subprocess.run(
+            [sys.executable, "-X", "utf8", "-c", self.script],
+            cwd=self.raiz, capture_output=True, text=True, encoding="utf-8",
+        )
+        return proceso.returncode, proceso.stdout + proceso.stderr
+
+    def _mes(self, contenido, nombre=None):
+        # Por defecto, el mes actual: los de hace más de 180 días no se miran.
+        nombre = nombre or datetime.now(timezone.utc).strftime("%Y-%m")
+        (self.datos / "historial").mkdir(exist_ok=True)
+        (self.datos / "historial" / f"{nombre}.jsonl").write_bytes(contenido)
+
+    def test_un_mes_caducado_y_roto_no_bloquea_el_envio(self):
+        self._mes(b"{roto\n", nombre="2020-01")
+        self._mes(b'{"visto": "2026-12-01T00:00:00+00:00"}\n')
+        codigo, salida = self._validar()
+        self.assertEqual(codigo, 0, salida)
+
+    def test_los_180_dias_coinciden_con_historial_py(self):
+        self.assertIn(f"timedelta(days={historial.DIAS_HISTORIAL})", self.script)
+
+    def test_falla_si_no_hay_historial(self):
+        codigo, salida = self._validar()
+        self.assertEqual(codigo, 1)
+        self.assertIn("Falta el historial", salida)
+
+    def test_acepta_el_json_antiguo_vacio_de_la_rama_actual(self):
+        (self.datos / "historial.json").write_text(
+            json.dumps({"version": 1, "noticias": []}), encoding="utf-8"
+        )
+        self.assertEqual(self._validar()[0], 0)
+
+    def test_acepta_meses_aunque_haya_una_linea_rota(self):
+        self._mes(b'{"visto": "2026-12-01T00:00:00+00:00"}\n{roto\n')
+        codigo, salida = self._validar()
+        self.assertEqual(codigo, 0, salida)
+        self.assertIn("1 noticias, 1 ilegibles", salida)
+
+    def test_falla_si_un_mes_no_tiene_ninguna_linea_buena(self):
+        self._mes(b"{roto\n\xff\n")
+        codigo, salida = self._validar()
+        self.assertEqual(codigo, 1)
+        self.assertIn("no es válido", salida)
 
 
 if __name__ == "__main__":

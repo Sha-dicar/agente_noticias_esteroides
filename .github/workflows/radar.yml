@@ -230,21 +230,52 @@ jobs:
         run: |
           python - <<'PY'
           import json
+          from datetime import datetime, timedelta, timezone
           from pathlib import Path
 
-          ruta = Path("historial-repo/datos/historial.json")
-          if not ruta.is_file():
-              raise SystemExit(f"Falta el archivo de historial: {ruta}")
-          try:
-              with ruta.open(encoding="utf-8") as archivo:
-                  datos = json.load(archivo)
-          except (OSError, ValueError) as error:
-              raise SystemExit(f"El historial no es válido: {error}")
-          if not isinstance(datos, dict) or not isinstance(
-              datos.get("noticias"), list
-          ):
-              raise SystemExit("El historial no tiene el formato esperado.")
-          print(f"Historial válido: {ruta}")
+          # El historial es una carpeta con un archivo por mes. Antes era un
+          # único historial.json, que se sigue leyendo si existe.
+          carpeta = Path("historial-repo/datos/historial")
+          antiguo = Path("historial-repo/datos/historial.json")
+          if not carpeta.is_dir() and not antiguo.is_file():
+              raise SystemExit(f"Falta el historial: {carpeta}")
+
+          if antiguo.is_file():
+              try:
+                  with antiguo.open(encoding="utf-8") as archivo:
+                      datos = json.load(archivo)
+              except (OSError, ValueError) as error:
+                  raise SystemExit(f"El historial no es válido: {error}")
+              if not isinstance(datos, dict) or not isinstance(
+                  datos.get("noticias"), list
+              ):
+                  raise SystemExit("El historial no tiene el formato esperado.")
+              print(f"Historial válido: {antiguo}")
+
+          # Una línea suelta estropeada solo es un aviso (el radar la salta),
+          # pero un mes sin ninguna línea buena detiene el envío: si no, se
+          # repetirían todas sus noticias. Los meses que el radar ya no carga
+          # (más de 180 días, como DIAS_HISTORIAL en historial.py) no se miran.
+          limite = datetime.now(timezone.utc) - timedelta(days=180)
+          for mes in sorted(carpeta.glob("[0-9][0-9][0-9][0-9]-[0-9][0-9].jsonl")):
+              if mes.stem < limite.strftime("%Y-%m"):
+                  continue
+              buenas = malas = 0
+              for linea in mes.read_bytes().split(b"\n"):
+                  if not linea.strip():
+                      continue
+                  # Buena = la que el radar puede usar: un objeto con fecha.
+                  try:
+                      entrada = json.loads(linea.decode("utf-8"))
+                      datetime.fromisoformat(entrada["visto"])
+                      correcta = True
+                  except (ValueError, TypeError, KeyError, RecursionError):
+                      correcta = False
+                  buenas += correcta
+                  malas += not correcta
+              if not buenas:
+                  raise SystemExit(f"El historial no es válido: {mes}")
+              print(f"Historial válido: {mes} ({buenas} noticias, {malas} ilegibles)")
 
           # Si existe datos/porra.json, lo validamos también para no arrancar
           # con un estado corrupto que reinicie el acumulado en silencio.
@@ -299,7 +330,7 @@ jobs:
             exit 0
           fi
           if [ "${{ steps.modo.outputs.historial }}" = "si" ]; then
-            python -u noticias.py --telegram --historial "$GITHUB_WORKSPACE/historial-repo/datos/historial.json" --porra-archivo "$GITHUB_WORKSPACE/historial-repo/datos/porra.json" --cache-feeds "$GITHUB_WORKSPACE/historial-repo/datos/cache_feeds.json" $RADAR_LIMITES $RADAR_RESULTADOS $RADAR_TENDENCIAS $RADAR_EFEMERIDE $RADAR_PORRA $RADAR_SECCIONES $RADAR_MOMENTO --web publico
+            python -u noticias.py --telegram --historial "$GITHUB_WORKSPACE/historial-repo/datos/historial" --porra-archivo "$GITHUB_WORKSPACE/historial-repo/datos/porra.json" --cache-feeds "$GITHUB_WORKSPACE/historial-repo/datos/cache_feeds.json" $RADAR_LIMITES $RADAR_RESULTADOS $RADAR_TENDENCIAS $RADAR_EFEMERIDE $RADAR_PORRA $RADAR_SECCIONES $RADAR_MOMENTO --web publico
           else
             # Sin historial no hay dónde guardar la porra: no se abren encuestas
             # que luego no se podrían cerrar.
@@ -330,7 +361,10 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -f datos/historial.json
+          # La carpeta no existe hasta que se entrega la primera noticia.
+          if [ -d datos/historial ]; then
+            git add -f datos/historial
+          fi
           # Estado de la porra (encuestas abiertas y acumulado), si existe.
           if [ -f datos/porra.json ]; then
             git add -f datos/porra.json
