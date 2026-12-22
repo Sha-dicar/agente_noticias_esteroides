@@ -1,0 +1,45 @@
+{
+  "version": 2,
+  "temporada": "2026-27",
+  "ultima_semana_abierta": null,
+  "acumulado": {
+    "global": {
+      "aciertos": 0,
+      "fallos": 0,
+      "no_votados": 0,
+      "racha_actual": 0,
+      "mejor_racha": 0
+    },
+    "por_tematica": {
+      "euroliga": {
+        "aciertos": 0,
+        "fallos": 0,
+        "no_votados": 0,
+        "racha_actual": 0,
+        "mejor_racha": 0
+      },
+      "premier": {
+        "aciertos": 0,
+        "fallos": 0,
+        "no_votados": 0,
+        "racha_actual": 0,
+        "mejor_racha": 0
+      },
+      "resto": {
+        "aciertos": 0,
+        "fallos": 0,
+        "no_votados": 0,
+        "racha_actual": 0,
+        "mejor_racha": 0
+      }
+    }
+  },
+  "semana_actual": {
+    "semana": "2026-W52",
+    "inicio": "2026-12-21",
+    "fin": "2026-12-27",
+    "resultados": []
+  },
+  "pendientes": [],
+  "cerradas_ids": []
+}
