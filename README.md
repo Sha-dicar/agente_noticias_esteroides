@@ -1,11 +1,13 @@
-# Agente personal de noticias
+# Agente de noticias con esteroides
 
-Proyecto de aprendizaje en Python: un radar personal que recopila noticias, análisis, vídeos y novedades técnicas de feeds RSS y Google News.
+Proyecto de aprendizaje en Python: un radar personal que recopila noticias, análisis, vídeos y novedades técnicas de feeds RSS y Google News, y las manda a Telegram tres veces al día. La versión "con esteroides" añade unas 50 **secciones enchufables** (tiempo, luz, avisos, terremotos, cohetes, la ISS, GitHub, Hacker News, fútbol, F1, juegos gratis, quiz de Telegram, acertijos, refranes, análisis del propio radar…) y una **web estática** del periódico (portada, boletín con quiz, hemeroteca, estadísticas, EPUB semanal) publicada en GitHub Pages.
+
+Solo librería estándar de Python y feedparser; todas las APIs son públicas, gratuitas y sin clave.
 
 ## Uso diario (Windows, PowerShell)
 
 ```powershell
-cd "C:\Users\david\Documents\ProjectsIA\Agente_noticias"
+cd "C:\Users\david\Documents\ProjectsIA\Agente_noticias_esteroides"
 .\.venv\Scripts\Activate.ps1
 python noticias.py
 ```
@@ -24,12 +26,29 @@ python noticias.py --telegram --imagenes 1
 python -B -m unittest discover -q
 ```
 
+## Secciones
+
+```powershell
+python noticias.py --listar-secciones
+python noticias.py --solo-secciones --secciones tiempo,cielo --telegram-simular --momento noche
+python noticias.py --telegram-simular --sin-historial --no-guardar --secciones auto --momento manana
+python noticias.py --telegram-simular --sin-historial --no-guardar --secciones todas --web publico
+```
+
+- `--secciones auto` elige las del momento (`manana`, `tarde`, `noche`) y el día de la semana; `todas`, todas; o una lista de IDs.
+- Opciones de cada sección en `config.json` → `secciones` → `<id>` (ciudades, comunidad, monedas, recordatorios…). `desactivadas` quita secciones de `auto` y `todas`.
+- Crear una sección: copia `secciones/tiempo.py`, sigue el contrato de `secciones/__init__.py` y añade `test_seccion_<id>.py`. El motor la encuentra solo.
+
+## Web
+
+`--web CARPETA` genera la web (también `python web.py --salida publico`). El workflow la publica en GitHub Pages: en el repositorio, Settings > Pages > Source: **GitHub Actions**.
+
 ## Telegram
 
 - `--telegram-simular` muestra por pantalla los mensajes que se enviarían. No
   envía nada, no lee credenciales y no modifica el historial.
 - `--telegram` envía de verdad usando la Bot API. En local, las credenciales se
-  leen de `~/.telegramAPI/agente_noticias.env`; en GitHub Actions se leen de los
+  leen de `~/.telegramAPI/agente_noticias_esteroides.env`; en GitHub Actions se leen de los
   secretos del repositorio. Ningún archivo de credenciales se versiona.
 - `--imagenes N` limita cuántas noticias con foto se envían por categoría. Sin
   este argumento se envían todas las que tengan imagen válida; `0` desactiva las
@@ -81,8 +100,12 @@ días sin actividad en el repositorio.
 3. Ejecutar el workflow a mano en modo `simulacion`.
 4. Configurar `RADAR_PRODUCCION_ACTIVA=true` solo cuando se quiera activar el
    envío programado.
+5. Activar GitHub Pages con origen "GitHub Actions" para publicar la web.
 
 ## Archivos
+
+- `motor_secciones.py` y `secciones/`: boletín de secciones enchufables (contrato en `secciones/__init__.py`, utilidades en `secciones/comun.py`, datos estáticos en `datos_estaticos/`).
+- `web.py` y `web_extras.py`: web estática, estadísticas SVG, EPUB y manifest.
 
 - `noticias.py`: programa principal y orquestador (modo temas y modo radar).
 - `configuracion.py`: carga y validación de `config.json`.
@@ -102,4 +125,4 @@ días sin actividad en el repositorio.
 
 ## Estado
 
-En producción con GitHub Actions 3 veces al día (07:17, 15:17 y 23:17 Europe/Madrid), con entrega a Telegram, persistencia en la rama `historial`, concurrencia controlada por host, extras diarios (`--resultados`, `--tendencias`, `--efemeride`) y porra semanal en 3 temáticas (`--porra`). Suite unitaria con mocks en `test_*.py`.
+Versión con esteroides recién montada: secciones y web probadas con tests y simulación; envío real y GitHub Pages pendientes de la primera ejecución en el repositorio nuevo. Base heredada: en producción con GitHub Actions 3 veces al día (07:17, 15:17 y 23:17 Europe/Madrid), con entrega a Telegram, persistencia en la rama `historial`, concurrencia controlada por host, extras diarios (`--resultados`, `--tendencias`, `--efemeride`) y porra semanal en 3 temáticas (`--porra`). Suite unitaria con mocks en `test_*.py`.

@@ -102,3 +102,12 @@
 - Seguidos (`seguidos.py`, clave `seguidos` de `config.json`): marcan noticias con estrella y las ponen primero, y se buscan en la NBA. Para estadisticas se exige el nombre completo (el apellido solo sumaria a Seth Curry).
 - Nueva categoria `nba` ("NBA: tus jugadores") solo con temas de Google News; baloncesto deja el tema "NBA". `validar_config` acepta `"fuentes": []` si hay temas.
 - Porra (`porra.py`, `--porra`, 07:17): `sendPoll` para todos los partidos de Champions y los del Madrid en LaLiga y Copa; al dia siguiente `stopPoll` da el voto, se compara con el marcador de ESPN y se acumula por temporada. Estado en `datos/porra.json`, guardado en la rama `historial`. Solo en produccion con historial. Sin verificar en Telegram real.
+
+## Hecho (22 dic) — con esteroides
+- Repositorio y canal propios. Credenciales locales en `~/.telegramAPI/agente_noticias_esteroides.env`.
+- Secciones enchufables en vez de más flags en `noticias.py`: cada funcionalidad nueva es un archivo en `secciones/` con su test, así varios agentes trabajan a la vez sin pisarse y una sección rota no tumba el boletín. Los extras antiguos (`--resultados`, `--porra`, etc.) se mantienen tal cual.
+- Se sigue en Python con solo librería estándar y feedparser: el usuario lo pidió flexible, pero cambiar de lenguaje no aportaba nada y rompía lo que ya funciona. Las gráficas, el EPUB y la web se hacen a mano (SVG, zipfile, HTML sin CDNs).
+- Momento del boletín sacado del cron del workflow, no de la hora: así un retraso de GitHub no cambia qué secciones salen. Además, un boletín de noche antes de las 06:00 cuenta como del día anterior.
+- Web con CSP estricta (huellas sha256) porque muestra texto de terceros.
+- Quiz de Telegram (`sendPoll` tipo `quiz`) para los juegos: no necesita leer respuestas del usuario (sin `getUpdates`).
+- Validación cruzada: cada pieza la revisó un agente distinto del que la escribió, con fuzz de datos raros; se encontraron y arreglaron decenas de excepciones con fechas absurdas, tipos inesperados y NaN.

@@ -1,10 +1,57 @@
-# MEMORY — Agente personal de noticias
+# MEMORY — Agente de noticias con esteroides
 
 Estado técnico y funcional vigente. Se consulta al empezar y se actualiza cuando
 cambia. No sustituye a `AGENTS.md` ni a `docs/decisiones.md`.
 `docs/historial_de_desarrollo.md` es archivo histórico y no debe cargarse salvo
 necesidad. Etiquetas: **tests automáticos**, **ejecución real del usuario** y
 **sin verificar**.
+
+## 0. Con esteroides (desde el 2026-12-22)
+Copia del proyecto `Agente_noticias` con canal de Telegram y repositorio propios
+(`Sha-dicar/agente_noticias_esteroides`). Credenciales locales en
+`~/.telegramAPI/agente_noticias_esteroides.env` (fuera del proyecto); en Actions,
+secretos `TELEGRAM_BOT_TOKEN` y `TELEGRAM_CHAT_ID`. Construido en "modo
+enjambre": cada pieza la hizo un agente y la validó otro distinto (tests, fuzz
+con datos raros y simulación real).
+
+- **Secciones enchufables** (`motor_secciones.py` + `secciones/`, contrato en
+  `secciones/__init__.py`): ~50 módulos que el motor descubre solo. Cada uno
+  dice en qué momentos (`manana`/`tarde`/`noche`) y días sale. Fallos aislados
+  (una sección rota no tumba las demás), resultados validados, agrupación en
+  boletines de ≤ 3.800 unidades, fotos y quiz de Telegram (`sendPoll` tipo
+  `quiz`). `--secciones auto|todas|id1,id2` (sin el flag no hay secciones), `--momento`, `--solo-secciones`
+  (sin noticias ni historial), `--listar-secciones`. Opciones por sección en
+  `config.json → secciones → <id>`; `desactivadas` quita secciones de
+  auto/todas. Un boletín de "noche" ejecutado antes de las 06:00 cuenta como
+  del día anterior (retrasos de GitHub). (**tests automáticos**; simulación
+  real de cada sección con `--telegram-simular`; envío real **sin verificar**)
+- Grupos de secciones: utilidad (tiempo, avisos_meteo, calidad_aire, luz,
+  carburantes, divisas, festivos, recordatorios, cumpleanos, boe, dato_ine),
+  ciencia (cielo, terremotos, lanzamientos, espacio_ahora, foto_del_dia, arxiv),
+  tecnología (github_trending, hacker_news, versiones, estado_servicios,
+  proyecto_del_dia con los 1000 proyectos de la hoja del usuario, reto_python),
+  deporte (agenda_hoy, clasificacion, formula1, tenis_motor, ajedrez), ocio
+  (juegos_gratis, steam_ofertas, series_hoy, libro_semanal), cultura (wikipedia,
+  nacimientos, dia_mundial, cita_del_dia, palabra_del_dia, refran_del_dia),
+  juegos (quiz_historia, quiz_titulares, repaso, acertijo), análisis del propio
+  radar (lectura, claves_del_dia, palabras_del_dia, semana, hace_una_semana,
+  clickbait, salud_fuentes, bulos) y buenos_dias. Lista viva:
+  `python noticias.py --listar-secciones`.
+- **Web estática** (`web.py` + `web_extras.py`, `--web CARPETA`): portada,
+  boletín con quiz interactivo, hemeroteca con buscador, estadísticas con SVG
+  hechos en Python, minijuego, feed Atom, EPUB semanal, manifest PWA. Sin CDNs;
+  CSP estricta con huellas sha256 (sin `unsafe-inline`), JSON escapado. Se
+  publica en GitHub Pages desde el workflow (job `web`, no bloquea el envío).
+  (**tests automáticos**, revisión en navegador local; Pages **sin verificar**)
+- Workflow: en ejecuciones programadas `--secciones auto` con el momento sacado
+  del cron (07:17 mañana, 15:17 tarde, 23:17 noche); en manual se eligen
+  `secciones` y `momento`.
+- Suite: ~1.500 tests (`python -B -m unittest discover -q`).
+- Limitaciones: carburantes no se pudo comprobar en vivo (la API del Ministerio
+  daba HTTP 503); Newtral da 403 (desactivada en bulos); Open Notify es poco
+  fiable (espacio_ahora omite esa línea si falla); claves_del_dia aporta poco
+  porque el radar ya quita noticias de la misma historia; los endpoints de
+  ESPN, Steam y Google Trends no son oficiales.
 
 ## 1. Objetivo y alcance
 Reunir en una ejecución noticias, análisis, vídeos y novedades de feeds RSS/Atom
@@ -261,10 +308,11 @@ real necesita credenciales configuradas fuera del repositorio.
 - El aspecto visual de las fotos enviadas en el móvil no se ha confirmado.
 
 ## 12. Pendientes
+0. Primera puesta en marcha en el repo nuevo: variable `RADAR_PRODUCCION_ACTIVA=true`, Pages con origen "GitHub Actions", ejecución manual en simulación y comprobar en Telegram real secciones, fotos y quiz.
 1. Confirmar en GitHub que la producción guarda el historial en la rama `historial` y que las ejecuciones programadas no repiten noticias.
 2. Ajustar límites de volumen para producción (`--max-categoria`, `--dias`; fotos sin límite desde el 2026-11-20: valorar si son demasiados mensajes).
 3. Revisar los canales de YouTube configurados.
-4. Añadir estadísticas de salud de fuentes.
+4. Estadísticas de salud de fuentes: hecho como sección `salud_fuentes` (lunes por la mañana).
 5. Filtros de relevancia y revisión de BBC (`excluir` ya cubre Shorts en las 4 fuentes de YouTube, directos en Sky, El Mundo y Marca, y `filtros.py` descarta directos/minuto a minuto).
 6. Prioridad por fuente o categoría.
 7. Decidir si los temas de Google News se consultan por separado (una petición por tema) para que uno no domine; ver sección 11.

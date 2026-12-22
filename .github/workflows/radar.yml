@@ -58,6 +58,25 @@ on:
         options:
           - no
           - si
+      secciones:
+        description: 'secciones del boletín esteroides: auto (las de ese momento), todas o no'
+        required: true
+        default: auto
+        type: choice
+        options:
+          - auto
+          - todas
+          - no
+      momento:
+        description: 'momento del día para las secciones auto (auto = según la hora)'
+        required: true
+        default: auto
+        type: choice
+        options:
+          - auto
+          - manana
+          - tarde
+          - noche
 
 permissions:
   contents: write
@@ -70,6 +89,9 @@ jobs:
   radar:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      # "si" cuando hay una web nueva lista para publicar en GitHub Pages.
+      web: ${{ steps.subir_web.outcome == 'success' && 'si' || 'no' }}
     env:
       TZ: Europe/Madrid
       # Se usa sin comillas en los comandos para que bash lo separe en argumentos.
@@ -90,6 +112,8 @@ jobs:
           INPUT_TENDENCIAS: ${{ inputs.tendencias }}
           INPUT_EFEMERIDE: ${{ inputs.efemeride }}
           INPUT_PORRA: ${{ inputs.porra }}
+          INPUT_SECCIONES: ${{ inputs.secciones }}
+          INPUT_MOMENTO: ${{ inputs.momento }}
           # Expresión cron de la ejecución programada (vacía en las manuales).
           EVENTO_CRON: ${{ github.event.schedule }}
         run: |
@@ -121,6 +145,16 @@ jobs:
             if [ "$EVENTO_CRON" = "17 7 * * *" ]; then
               porra=si
             fi
+            # Secciones del boletín: las que tocan en cada momento. El momento
+            # sale del cron y no de la hora, porque GitHub puede retrasar la
+            # ejecución de las 23:17 hasta pasada la medianoche.
+            secciones=auto
+            case "$EVENTO_CRON" in
+              "17 7 * * *") momento=manana ;;
+              "17 15 * * *") momento=tarde ;;
+              "17 23 * * *") momento=noche ;;
+              *) momento=auto ;;
+            esac
           else
             modo="$INPUT_MODO"
             historial="$INPUT_HISTORIAL"
@@ -128,13 +162,20 @@ jobs:
             tendencias="$INPUT_TENDENCIAS"
             efemeride="$INPUT_EFEMERIDE"
             porra="$INPUT_PORRA"
+            secciones="$INPUT_SECCIONES"
+            momento="$INPUT_MOMENTO"
           fi
+          # Solo se aceptan valores conocidos (defensa ante entradas raras).
+          case "$secciones" in auto|todas) ;; *) secciones=no ;; esac
+          case "$momento" in manana|tarde|noche) ;; *) momento=auto ;; esac
           echo "modo=$modo" >> "$GITHUB_OUTPUT"
           echo "historial=$historial" >> "$GITHUB_OUTPUT"
           echo "resultados=$resultados" >> "$GITHUB_OUTPUT"
           echo "tendencias=$tendencias" >> "$GITHUB_OUTPUT"
           echo "efemeride=$efemeride" >> "$GITHUB_OUTPUT"
           echo "porra=$porra" >> "$GITHUB_OUTPUT"
+          echo "secciones=$secciones" >> "$GITHUB_OUTPUT"
+          echo "momento=$momento" >> "$GITHUB_OUTPUT"
           echo "cron=$EVENTO_CRON" >> "$GITHUB_OUTPUT"
           echo "Modo: $modo"
           echo "Historial: $historial"
@@ -143,6 +184,7 @@ jobs:
           echo "Tendencias: $tendencias"
           echo "Efeméride: $efemeride"
           echo "Porra: $porra"
+          echo "Secciones: $secciones (momento: $momento)"
 
       - name: Programación desactivada
         if: steps.modo.outputs.modo == 'desactivado'
@@ -232,7 +274,9 @@ jobs:
           RADAR_TENDENCIAS: ${{ steps.modo.outputs.tendencias == 'si' && '--tendencias' || '' }}
           RADAR_EFEMERIDE: ${{ steps.modo.outputs.efemeride == 'si' && '--efemeride' || '' }}
           RADAR_PORRA: ${{ steps.modo.outputs.porra == 'si' && '--porra' || '' }}
-        run: python -u noticias.py --telegram-simular --sin-historial --no-guardar $RADAR_LIMITES $RADAR_RESULTADOS $RADAR_TENDENCIAS $RADAR_EFEMERIDE $RADAR_PORRA
+          RADAR_SECCIONES: ${{ steps.modo.outputs.secciones != 'no' && format('--secciones {0}', steps.modo.outputs.secciones) || '' }}
+          RADAR_MOMENTO: ${{ steps.modo.outputs.momento != 'auto' && format('--momento {0}', steps.modo.outputs.momento) || '' }}
+        run: python -u noticias.py --telegram-simular --sin-historial --no-guardar $RADAR_LIMITES $RADAR_RESULTADOS $RADAR_TENDENCIAS $RADAR_EFEMERIDE $RADAR_PORRA $RADAR_SECCIONES $RADAR_MOMENTO --web publico
 
       - name: Envío real
         id: radar
@@ -245,6 +289,8 @@ jobs:
           RADAR_TENDENCIAS: ${{ steps.modo.outputs.tendencias == 'si' && '--tendencias' || '' }}
           RADAR_EFEMERIDE: ${{ steps.modo.outputs.efemeride == 'si' && '--efemeride' || '' }}
           RADAR_PORRA: ${{ steps.modo.outputs.porra == 'si' && '--porra' || '' }}
+          RADAR_SECCIONES: ${{ steps.modo.outputs.secciones != 'no' && format('--secciones {0}', steps.modo.outputs.secciones) || '' }}
+          RADAR_MOMENTO: ${{ steps.modo.outputs.momento != 'auto' && format('--momento {0}', steps.modo.outputs.momento) || '' }}
         run: |
           set +e
           if [ -z "${TELEGRAM_BOT_TOKEN:-}" ] || [ -z "${TELEGRAM_CHAT_ID:-}" ]; then
@@ -253,16 +299,26 @@ jobs:
             exit 0
           fi
           if [ "${{ steps.modo.outputs.historial }}" = "si" ]; then
-            python -u noticias.py --telegram --historial "$GITHUB_WORKSPACE/historial-repo/datos/historial.json" --porra-archivo "$GITHUB_WORKSPACE/historial-repo/datos/porra.json" --cache-feeds "$GITHUB_WORKSPACE/historial-repo/datos/cache_feeds.json" $RADAR_LIMITES $RADAR_RESULTADOS $RADAR_TENDENCIAS $RADAR_EFEMERIDE $RADAR_PORRA
+            python -u noticias.py --telegram --historial "$GITHUB_WORKSPACE/historial-repo/datos/historial.json" --porra-archivo "$GITHUB_WORKSPACE/historial-repo/datos/porra.json" --cache-feeds "$GITHUB_WORKSPACE/historial-repo/datos/cache_feeds.json" $RADAR_LIMITES $RADAR_RESULTADOS $RADAR_TENDENCIAS $RADAR_EFEMERIDE $RADAR_PORRA $RADAR_SECCIONES $RADAR_MOMENTO --web publico
           else
             # Sin historial no hay dónde guardar la porra: no se abren encuestas
             # que luego no se podrían cerrar.
-            python -u noticias.py --telegram --sin-historial --no-guardar $RADAR_LIMITES $RADAR_RESULTADOS $RADAR_TENDENCIAS $RADAR_EFEMERIDE
+            python -u noticias.py --telegram --sin-historial --no-guardar $RADAR_LIMITES $RADAR_RESULTADOS $RADAR_TENDENCIAS $RADAR_EFEMERIDE $RADAR_SECCIONES $RADAR_MOMENTO --web publico
           fi > "$RUNNER_TEMP/radar.log"
           codigo=$?
           cat "$RUNNER_TEMP/radar.log"
           echo "codigo=$codigo" >> "$GITHUB_OUTPUT"
           exit 0
+
+      - name: Subir la web como artefacto de Pages
+        id: subir_web
+        # No hace fallar la ejecución: si Pages no está activado o algo va mal,
+        # el boletín de Telegram ya se ha enviado igualmente.
+        if: always() && steps.modo.outputs.modo != 'desactivado' && hashFiles('publico/index.html') != ''
+        continue-on-error: true
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: publico
 
       - name: Guardar historial en la rama
         id: guardar
@@ -314,7 +370,7 @@ jobs:
             echo "## Radar de noticias"
             echo "- Modo: \`${{ steps.modo.outputs.modo }}\`"
             echo "- Evento: \`${{ github.event_name }}\` (cron: \`${{ steps.modo.outputs.cron || 'manual' }}\`)"
-            echo "- Extras: resultados=\`${{ steps.modo.outputs.resultados || 'no' }}\`, tendencias=\`${{ steps.modo.outputs.tendencias || 'no' }}\`, efemeride=\`${{ steps.modo.outputs.efemeride || 'no' }}\`, porra=\`${{ steps.modo.outputs.porra || 'no' }}\`"
+            echo "- Extras: resultados=\`${{ steps.modo.outputs.resultados || 'no' }}\`, tendencias=\`${{ steps.modo.outputs.tendencias || 'no' }}\`, efemeride=\`${{ steps.modo.outputs.efemeride || 'no' }}\`, porra=\`${{ steps.modo.outputs.porra || 'no' }}\`, secciones=\`${{ steps.modo.outputs.secciones || 'no' }}\` (\`${{ steps.modo.outputs.momento || 'auto' }}\`)"
             echo "- Código del radar: \`${{ steps.radar.outputs.codigo || 'no aplica' }}\`"
             echo "- Persistencia del historial: \`${{ steps.guardar.outputs.persistido || 'no aplica' }}\`"
             echo "- Commit del historial: \`${{ steps.guardar.outputs.commit || 'sin commit' }}\`"
@@ -378,3 +434,22 @@ jobs:
         run: |
           echo "El radar terminó con código ${{ steps.radar.outputs.codigo }}." >&2
           exit 1
+
+  # Publica la web generada por el radar en GitHub Pages. Requiere activar
+  # Pages una vez en el repositorio: Settings → Pages → Source: GitHub Actions.
+  web:
+    needs: radar
+    if: needs.radar.outputs.web == 'si'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.desplegar.outputs.page_url }}
+    steps:
+      - name: Publicar en GitHub Pages
+        id: desplegar
+        uses: actions/deploy-pages@v4

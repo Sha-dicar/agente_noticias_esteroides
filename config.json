@@ -122,5 +122,14 @@
         {"nombre": "NASA", "url": "https://www.nasa.gov/feed/", "idioma": "en", "tipo": "novedades"}
       ]
     }
+  },
+  "secciones": {
+    "desactivadas": [],
+    "tiempo": {"ciudades": [{"nombre": "Madrid", "lat": 40.4168, "lon": -3.7038}]},
+    "calidad_aire": {"ciudades": [{"nombre": "Madrid", "lat": 40.4168, "lon": -3.7038}]},
+    "festivos": {"comunidad": "ES-MD"},
+    "carburantes": {"provincia": 28},
+    "divisas": {"monedas": ["USD", "GBP", "CHF", "JPY"]},
+    "cumpleanos": {"fechas": []}
   }
 }

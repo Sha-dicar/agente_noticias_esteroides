@@ -13,7 +13,9 @@ import urllib.request
 import telegram_texto
 
 
-RUTA_POR_DEFECTO = "~/.telegramAPI/agente_noticias.env"
+# Archivo local de credenciales de ESTE bot (el proyecto original usaba
+# agente_noticias.env: así no se mezclan los dos canales de Telegram).
+RUTA_POR_DEFECTO = "~/.telegramAPI/agente_noticias_esteroides.env"
 LIMITE_TEXTO = telegram_texto.LIMITE_TEXTO
 LIMITE_CAPTION = telegram_texto.LIMITE_CAPTION
 CLAVES = ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID")
@@ -320,12 +322,22 @@ def enviar_foto(foto, caption, credenciales, timeout=15, silencioso=False):
     return _peticion("sendPhoto", datos, credenciales, timeout)
 
 
-def enviar_encuesta(pregunta, opciones, credenciales, timeout=15, silencioso=True):
+def enviar_encuesta(
+    pregunta,
+    opciones,
+    credenciales,
+    timeout=15,
+    silencioso=True,
+    correcta=None,
+    explicacion=None,
+):
     """Envía una encuesta (la de la porra) y devuelve el mensaje de Telegram.
 
     Telegram limita la pregunta a 300 unidades UTF-16, cada opción a 100 y el
     total entre 2 y 10 opciones. Por defecto va en silencio para no hacer sonar
-    el móvil una vez por partido.
+    el móvil una vez por partido. Con `correcta` (posición de la respuesta
+    buena) se envía como quiz: Telegram marca el acierto al votar y enseña la
+    `explicacion` (hasta 200 unidades UTF-16).
     """
     if (
         not isinstance(pregunta, str)
@@ -347,6 +359,21 @@ def enviar_encuesta(pregunta, opciones, credenciales, timeout=15, silencioso=Tru
         "options": [{"text": opcion} for opcion in opciones],
         "disable_notification": bool(silencioso),
     }
+    if correcta is not None:
+        if (
+            isinstance(correcta, bool)
+            or not isinstance(correcta, int)
+            or not 0 <= correcta < len(opciones)
+        ):
+            raise ErrorTelegram("La respuesta correcta del quiz no es válida.")
+        datos["type"] = "quiz"
+        datos["correct_option_id"] = correcta
+        if explicacion:
+            if telegram_texto.unidades_utf16(explicacion) > 200:
+                raise ErrorTelegram(
+                    "La explicación del quiz no puede pasar de 200 unidades UTF-16."
+                )
+            datos["explanation"] = explicacion
     return _peticion("sendPoll", datos, credenciales, timeout)
 
 
@@ -389,7 +416,30 @@ def enviar_mensajes(mensajes, credenciales, pausa=1.1):
         obligatoria = bool(mensaje.get("obligatoria", True))
         silencioso = primero_entregado
 
-        if tipo == "foto" and mensaje.get("imagen"):
+        if tipo == "encuesta" and isinstance(mensaje.get("encuesta"), dict):
+            # Quiz o encuesta de una sección: siempre opcional y en silencio.
+            encuesta = mensaje["encuesta"]
+            try:
+                enviar_encuesta(
+                    encuesta.get("pregunta") or "",
+                    list(encuesta.get("opciones") or []),
+                    credenciales,
+                    correcta=encuesta.get("correcta"),
+                    explicacion=encuesta.get("explicacion"),
+                )
+                resultado = _resultado(mensaje, True, None, "sendPoll")
+            except ErrorTelegram as error:
+                resultado = _resultado(
+                    mensaje,
+                    False,
+                    error.args[0] if error.args else "Error de Telegram.",
+                    "sendPoll",
+                )
+            except Exception:
+                resultado = _resultado(
+                    mensaje, False, "Error inesperado al enviar la encuesta.", "sendPoll"
+                )
+        elif tipo == "foto" and mensaje.get("imagen"):
             try:
                 enviar_foto(
                     mensaje.get("imagen"),

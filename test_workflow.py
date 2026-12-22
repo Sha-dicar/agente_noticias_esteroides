@@ -22,8 +22,12 @@ VARIABLES_EXTRA = (
     "$RADAR_EFEMERIDE",
 )
 # Sin historial no se pasa la porra: no habría dónde guardar sus encuestas.
-FINAL_SIN_PORRA = "$RADAR_LIMITES " + " ".join(VARIABLES_EXTRA)
-FINAL_COMANDO = FINAL_SIN_PORRA + " $RADAR_PORRA"
+# Las secciones del boletín y su momento van siempre al final.
+FINAL_SECCIONES = " $RADAR_SECCIONES $RADAR_MOMENTO --web publico"
+FINAL_SIN_PORRA = "$RADAR_LIMITES " + " ".join(VARIABLES_EXTRA) + FINAL_SECCIONES
+FINAL_COMANDO = (
+    "$RADAR_LIMITES " + " ".join(VARIABLES_EXTRA) + " $RADAR_PORRA" + FINAL_SECCIONES
+)
 
 
 class TestWorkflow(unittest.TestCase):
@@ -336,8 +340,10 @@ class TestWorkflow(unittest.TestCase):
             self._condicion_previa("resultados=si"),
             'if [ "$EVENTO_CRON" = "17 7 * * *" ]; then',
         )
-        # La de las 15:17 no se nombra: se queda sin resultados ni tendencias.
-        self.assertNotIn("17 15", tramo)
+        # La de las 15:17 solo se nombra para fijar el momento de las
+        # secciones ("tarde"): se queda sin resultados ni tendencias.
+        self.assertEqual(tramo.count("17 15"), 1)
+        self.assertIn('"17 15 * * *") momento=tarde ;;', tramo)
 
     def test_tendencias_solo_en_la_ejecucion_de_la_noche(self):
         tramo = self._tramo_schedule()
@@ -510,6 +516,26 @@ class TestWorkflow(unittest.TestCase):
         self.assertIn("Mensajes enviados:", resumen)
         self.assertIn("for item in fallidos[:15]:", resumen)
         self.assertIn("Fuentes con error:", resumen)
+
+    def test_secciones_auto_con_momento_del_cron(self):
+        tramo = self._tramo_schedule()
+        self.assertIn("secciones=auto", tramo)
+        self.assertIn('"17 7 * * *") momento=manana ;;', tramo)
+        self.assertIn('"17 23 * * *") momento=noche ;;', tramo)
+
+    def test_web_se_publica_sin_romper_el_envio(self):
+        self.assertIn("uses: actions/upload-pages-artifact@v4", self.texto)
+        self.assertIn("uses: actions/deploy-pages@v4", self.texto)
+        subir = self._bloque("Subir la web como artefacto de Pages")
+        self.assertIn("continue-on-error: true", subir)
+        self.assertIn("needs.radar.outputs.web == 'si'", self.texto)
+
+    def test_secciones_y_momento_validados(self):
+        modo = self._bloque("Determinar modo")
+        self.assertIn('INPUT_SECCIONES: ${{ inputs.secciones }}', modo)
+        self.assertIn('case "$secciones" in auto|todas) ;; *) secciones=no ;; esac', modo)
+        self.assertIn('case "$momento" in manana|tarde|noche) ;; *) momento=auto ;; esac', modo)
+        self.assertNotIn("${{ inputs.secciones }}\n", modo.split("run:")[1])
 
 
 if __name__ == "__main__":

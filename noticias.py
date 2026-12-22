@@ -15,12 +15,14 @@ import efemerides
 import formato_telegram
 import fuentes
 import historial
+import motor_secciones
 import porra
 import resultados as resultados_futbol
 import seguidos
 import telegram_envio
 import telegram_texto
 import tendencias
+import web
 from configuracion import (
     ORDENES_TEMAS,
     ORDEN_TEMAS_POR_DEFECTO,
@@ -567,6 +569,52 @@ def anadir_mensaje_resultados(mensajes, texto, categoria="resultados"):
         posicion -= 1
     mensajes.insert(posicion, mensaje)
     return mensajes
+
+
+def anadir_mensajes_secciones(mensajes, nuevos):
+    """Inserta los mensajes de las secciones (boletín, fotos y quiz) antes del
+    resumen final. Son opcionales: si fallan, no impiden registrar noticias.
+    """
+    if not nuevos:
+        return mensajes
+    posicion = len(mensajes)
+    if mensajes and mensajes[-1].get("tipo") == "resumen":
+        posicion -= 1
+    mensajes[posicion:posicion] = list(nuevos)
+    return mensajes
+
+
+def ejecutar_secciones(argumentos, datos_config, radar, registro, mis_seguidos):
+    """Ejecuta las secciones enchufables pedidas con --secciones.
+
+    Devuelve (resultados, mensajes de Telegram). Los avisos se imprimen y
+    nunca detienen el radar.
+    """
+    disponibles, problemas = motor_secciones.descubrir()
+    ctx = motor_secciones.crear_contexto(
+        momento=argumentos.momento,
+        opciones=motor_secciones.opciones_de_config(datos_config),
+        radar=radar,
+        registro=registro,
+        mis_seguidos=mis_seguidos,
+    )
+    elegidas, problemas_seleccion = motor_secciones.seleccionar(
+        disponibles,
+        argumentos.secciones,
+        ctx["momento"],
+        ctx["hoy"],
+        motor_secciones.desactivadas_de_config(datos_config),
+    )
+    for problema in problemas + problemas_seleccion:
+        print(f"Aviso: {problema}")
+    print(
+        f"Secciones ({ctx['momento']}): "
+        + (", ".join(m.ID for m in elegidas) or "ninguna")
+    )
+    resultados_secciones, avisos = motor_secciones.ejecutar(elegidas, ctx)
+    for aviso in avisos:
+        print(f"Aviso: sección {aviso}")
+    return resultados_secciones, motor_secciones.a_mensajes(resultados_secciones)
 
 
 def procesar_fuente(
@@ -1280,6 +1328,48 @@ def main():
         help="estado de la porra (por defecto: datos/porra.json)",
     )
     parser.add_argument(
+        "--secciones",
+        dest="secciones",
+        default="",
+        metavar="LISTA",
+        help=(
+            "secciones extra del boletín: 'auto' (las que tocan a esta hora), "
+            "'todas' o IDs separados por comas (ver --listar-secciones)"
+        ),
+    )
+    parser.add_argument(
+        "--momento",
+        dest="momento",
+        choices=motor_secciones.MOMENTOS,
+        default=None,
+        help="fuerza el momento del día para --secciones auto (por defecto, la hora)",
+    )
+    parser.add_argument(
+        "--listar-secciones",
+        dest="listar_secciones",
+        action="store_true",
+        help="muestra las secciones disponibles y cuándo salen, y termina",
+    )
+    parser.add_argument(
+        "--solo-secciones",
+        dest="solo_secciones",
+        action="store_true",
+        help=(
+            "no descarga noticias: solo ejecuta las secciones pedidas "
+            "(útil para probarlas; implica --sin-historial)"
+        ),
+    )
+    parser.add_argument(
+        "--web",
+        dest="web",
+        default=None,
+        metavar="CARPETA",
+        help=(
+            "genera la web estática del periódico (portada, hemeroteca, feed "
+            "Atom y minijuego) en CARPETA al terminar"
+        ),
+    )
+    parser.add_argument(
         "--no-guardar",
         dest="no_guardar",
         action="store_true",
@@ -1304,6 +1394,13 @@ def main():
         ),
     )
     argumentos = parser.parse_args()
+
+    if argumentos.listar_secciones:
+        disponibles, problemas = motor_secciones.descubrir()
+        print(motor_secciones.listar(disponibles))
+        for problema in problemas:
+            print(f"Aviso: {problema}")
+        return 1 if problemas else 0
 
     if argumentos.telegram and argumentos.telegram_simular:
         print("--telegram y --telegram-simular no se pueden usar juntos.")
@@ -1374,6 +1471,12 @@ def main():
             )
             return 1
 
+    if argumentos.solo_secciones:
+        argumentos.sin_historial = True
+        argumentos.no_guardar = True
+        if not argumentos.secciones:
+            argumentos.secciones = "todas"
+
     if argumentos.sin_historial:
         registro = None
         cache_http = None
@@ -1393,22 +1496,31 @@ def main():
         extra_radar = (
             {"cache_http": cache_http} if cache_http is not None else {}
         )
-        radar = construir_radar(
-            categorias,
-            argumentos.dias,
-            argumentos.max_fuente,
-            argumentos.max_categoria,
-            registro,
-            usar_temas=not argumentos.sin_temas,
-            detalle=argumentos.detalle,
-            **extra_radar,
-        )
+        if argumentos.solo_secciones:
+            # Radar vacío: solo interesan las secciones.
+            radar = {
+                "categorias": [],
+                "resumen": {"fuentes_consultadas": 0, "con_error": 0},
+                "avisos": [],
+                "dormidas": [],
+            }
+        else:
+            radar = construir_radar(
+                categorias,
+                argumentos.dias,
+                argumentos.max_fuente,
+                argumentos.max_categoria,
+                registro,
+                usar_temas=not argumentos.sin_temas,
+                detalle=argumentos.detalle,
+                **extra_radar,
+            )
         seguidos.marcar_radar(radar, mis_seguidos)
         if argumentos.telegram or argumentos.telegram_simular:
             mostrar_avisos(radar)
             mostrar_dormidas(radar)
             mostrar_descartes(radar)
-        if _todas_las_fuentes_fallaron(radar):
+        if not argumentos.solo_secciones and _todas_las_fuentes_fallaron(radar):
             print(
                 "Todas las fuentes fallaron; no se enviará ni se guardará nada."
             )
@@ -1430,6 +1542,11 @@ def main():
             (texto_tendencias, "tendencias"),
             (texto_efemeride, "efemeride"),
         ]
+        resultados_secciones, mensajes_secciones = [], []
+        if argumentos.secciones:
+            resultados_secciones, mensajes_secciones = ejecutar_secciones(
+                argumentos, datos, radar, registro, mis_seguidos
+            )
         if argumentos.telegram:
             mensajes = formato_telegram.formatear_radar(
                 radar,
@@ -1439,6 +1556,10 @@ def main():
             )
             for texto_extra, categoria_extra in extras:
                 anadir_mensaje_resultados(mensajes, texto_extra, categoria_extra)
+            anadir_mensajes_secciones(mensajes, mensajes_secciones)
+            if argumentos.solo_secciones:
+                # Sin noticias, el resumen de fuentes no aporta nada.
+                mensajes = [m for m in mensajes if m.get("tipo") != "resumen"]
             resultados = telegram_envio.enviar_mensajes(
                 mensajes, credenciales
             )
@@ -1462,9 +1583,22 @@ def main():
             )
             for texto_extra, categoria_extra in extras:
                 anadir_mensaje_resultados(mensajes, texto_extra, categoria_extra)
+            anadir_mensajes_secciones(mensajes, mensajes_secciones)
+            if argumentos.solo_secciones:
+                # Sin noticias, el resumen de fuentes no aporta nada.
+                mensajes = [m for m in mensajes if m.get("tipo") != "resumen"]
             for numero, mensaje in enumerate(mensajes, start=1):
                 tipo = mensaje.get("tipo", "texto")
-                if tipo == "foto":
+                if tipo == "encuesta":
+                    encuesta = mensaje.get("encuesta") or {}
+                    print(f"--- Mensaje {numero}/{len(mensajes)} (encuesta) ---")
+                    print(f"❓ {encuesta.get('pregunta')}")
+                    for posicion, opcion in enumerate(encuesta.get("opciones") or []):
+                        marca = "✅" if posicion == encuesta.get("correcta") else "▫️"
+                        print(f"  {marca} {opcion}")
+                    if encuesta.get("explicacion"):
+                        print(f"  ℹ️ {encuesta['explicacion']}")
+                elif tipo == "foto":
                     caption = mensaje.get("caption") or ""
                     longitud = telegram_texto.longitud_visible_html(caption)
                     print(
@@ -1492,6 +1626,13 @@ def main():
                 if texto_extra:
                     print()
                     print(resultados_futbol.texto_plano(texto_extra))
+            for resultado_seccion in resultados_secciones:
+                print()
+                print(motor_secciones.texto_plano(resultado_seccion))
+                for encuesta in resultado_seccion.get("encuestas") or []:
+                    print(f"❓ {encuesta.get('pregunta')}")
+                    for opcion in encuesta.get("opciones") or []:
+                        print(f"  - {opcion}")
     except Exception as error:
         print(f"Error inesperado durante el radar: {error}")
         return 1
@@ -1508,6 +1649,14 @@ def main():
 
     # La simulación no registra ni guarda el historial.
     if argumentos.telegram_simular:
+        if argumentos.web:
+            try:
+                rutas = web.generar_sitio(
+                    argumentos.web, radar, resultados_secciones, registro
+                )
+                print(f"Web generada: {len(rutas)} archivos en {argumentos.web}")
+            except Exception as error:
+                print(f"Aviso: no se pudo generar la web ({error})")
         return 1 if porra_fallo else 0
 
     # Por Telegram solo se registran las noticias cuyos mensajes obligatorios
@@ -1549,6 +1698,17 @@ def main():
         and not (argumentos.telegram and _hay_fallos_obligatorios(resultados))
     ):
         cache_feeds.guardar(cache_http, argumentos.cache_feeds)
+
+    # La web se genera al final, con el historial ya actualizado, para que la
+    # hemeroteca incluya lo de hoy. Un fallo aquí nunca hace fallar el envío.
+    if argumentos.web:
+        try:
+            rutas = web.generar_sitio(
+                argumentos.web, radar, resultados_secciones, registro
+            )
+            print(f"Web generada: {len(rutas)} archivos en {argumentos.web}")
+        except Exception as error:
+            print(f"Aviso: no se pudo generar la web ({error})")
 
     if argumentos.telegram and _hay_fallos_obligatorios(resultados):
         return 1
