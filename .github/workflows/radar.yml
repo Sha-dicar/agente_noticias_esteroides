@@ -366,6 +366,8 @@ jobs:
       - name: Resumen
         if: always()
         shell: bash
+        env:
+          WEB_ACTIVA: ${{ vars.RADAR_WEB_ACTIVA == 'true' && 'true' || 'no definida o distinta de true' }}
         run: |
           {
             echo "## Radar de noticias"
@@ -375,6 +377,7 @@ jobs:
             echo "- Código del radar: \`${{ steps.radar.outputs.codigo || 'no aplica' }}\`"
             echo "- Persistencia del historial: \`${{ steps.guardar.outputs.persistido || 'no aplica' }}\`"
             echo "- Commit del historial: \`${{ steps.guardar.outputs.commit || 'sin commit' }}\`"
+            echo "- Web en Pages: subida=\`${{ steps.subir_web.outcome || 'no aplica' }}\` (variable RADAR_WEB_ACTIVA: \`$WEB_ACTIVA\`)"
             echo "- Ejecución: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
             if [ "${{ steps.guardar.outcome }}" = "failure" ]; then
               echo "- ERROR: el historial no se persistió correctamente en la rama remota."
