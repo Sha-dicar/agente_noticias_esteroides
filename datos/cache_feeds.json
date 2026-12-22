@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "feeds": {
+    "https://blog.crossjoin.co.uk/feed/": {
+      "etag": "\"456b170a4bf720571787e091464ffbd6\"",
+      "last_modified": "Sun, 20 Dec 2026 17:32:13 GMT",
+      "visto": "2026-12-22T20:27:06.129823+00:00"
+    },
+    "https://www.sqlbi.com/feed/": {
+      "etag": "\"077b2fd8c1c3a6cadbeae92379fe5d58\"",
+      "last_modified": null,
+      "visto": "2026-12-22T20:27:06.129844+00:00"
+    },
+    "https://www.migueltroyano.com/feed/": {
+      "etag": "\"01a5bf32e14c23125f2b2c82095f751e\"",
+      "last_modified": "Mon, 21 Dec 2026 14:23:06 GMT",
+      "visto": "2026-12-22T20:27:06.129863+00:00"
+    },
+    "https://losdatoscomoherramienta.blogspot.com/feeds/posts/default?alt=rss": {
+      "etag": null,
+      "last_modified": "Mon, 21 Dec 2026 12:32:23 GMT",
+      "visto": "2026-12-22T20:27:06.129867+00:00"
+    },
+    "https://www.monicamesa.es/feed/": {
+      "etag": "\"a07aadd212f0583a770323a26e70374c\"",
+      "last_modified": "Mon, 21 Dec 2026 07:00:00 GMT",
+      "visto": "2026-12-22T20:27:06.129870+00:00"
+    },
+    "https://www.fourmoo.com/feed": {
+      "etag": "W/\"ae971f20c947fc500c72dd808ff52015\"",
+      "last_modified": "Thu, 03 Dec 2026 21:59:29 GMT",
+      "visto": "2026-12-22T20:27:06.129873+00:00"
+    },
+    "https://databear.com/feed": {
+      "etag": null,
+      "last_modified": "Tue, 15 Dec 2026 15:54:41 GMT",
+      "visto": "2026-12-22T20:27:06.129876+00:00"
+    },
+    "https://dax.tips/feed/": {
+      "etag": "\"1006a5f49b3dab6595837c5d57af17e1\"",
+      "last_modified": "Thu, 05 Nov 2026 00:29:35 GMT",
+      "visto": "2026-12-22T20:27:06.129879+00:00"
+    },
+    "https://deepmind.google/blog/rss.xml": {
+      "etag": "\"1jjOLQ\"",
+      "last_modified": null,
+      "visto": "2026-12-22T20:27:06.129885+00:00"
+    },
+    "https://www.noahpinion.blog/feed": {
+      "etag": "W/\"f2515-cwvyefvmdBlhbku/ooBxurnDEAk\"",
+      "last_modified": null,
+      "visto": "2026-12-22T20:27:06.129891+00:00"
+    },
+    "https://www.anaitgames.com/feed": {
+      "etag": "\"6b2a4edf-15d7b\"",
+      "last_modified": "Tue, 22 Dec 2026 10:20:15 GMT",
+      "visto": "2026-12-22T20:27:06.129907+00:00"
+    }
+  }
+}
