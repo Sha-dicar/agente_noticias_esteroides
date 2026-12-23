@@ -4,67 +4,77 @@
     "https://blog.crossjoin.co.uk/feed/": {
       "etag": "\"456b170a4bf720571787e091464ffbd6\"",
       "last_modified": "Sun, 20 Dec 2026 17:32:13 GMT",
-      "visto": "2026-12-23T02:18:14.687141+00:00"
+      "visto": "2026-12-23T13:59:53.826841+00:00"
     },
     "https://www.sqlbi.com/feed/": {
-      "etag": "\"077b2fd8c1c3a6cadbeae92379fe5d58\"",
+      "etag": "\"4cd7aafbe64531333caf74610f5f3dfb\"",
       "last_modified": null,
-      "visto": "2026-12-23T02:18:14.687161+00:00"
+      "visto": "2026-12-23T13:59:53.826868+00:00"
     },
     "https://www.migueltroyano.com/feed/": {
       "etag": "\"01a5bf32e14c23125f2b2c82095f751e\"",
       "last_modified": "Mon, 21 Dec 2026 14:23:06 GMT",
-      "visto": "2026-12-23T02:18:14.687178+00:00"
+      "visto": "2026-12-23T13:59:53.826888+00:00"
     },
     "https://losdatoscomoherramienta.blogspot.com/feeds/posts/default?alt=rss": {
       "etag": null,
-      "last_modified": "Mon, 21 Dec 2026 12:32:23 GMT",
-      "visto": "2026-12-23T02:18:14.687183+00:00"
+      "last_modified": "Wed, 23 Dec 2026 13:59:02 GMT",
+      "visto": "2026-12-23T13:59:53.826893+00:00"
     },
     "https://www.monicamesa.es/feed/": {
-      "etag": "\"a07aadd212f0583a770323a26e70374c\"",
-      "last_modified": "Mon, 21 Dec 2026 07:00:00 GMT",
-      "visto": "2026-12-23T02:18:14.687187+00:00"
+      "etag": "\"e887c1bc3962c317876e496fd5250ae7\"",
+      "last_modified": "Wed, 23 Dec 2026 07:00:00 GMT",
+      "visto": "2026-12-23T13:59:53.826898+00:00"
     },
     "https://www.fourmoo.com/feed": {
       "etag": "W/\"ae971f20c947fc500c72dd808ff52015\"",
       "last_modified": "Thu, 03 Dec 2026 21:59:29 GMT",
-      "visto": "2026-12-23T02:18:14.687190+00:00"
+      "visto": "2026-12-23T13:59:53.826902+00:00"
     },
     "https://databear.com/feed": {
       "etag": null,
-      "last_modified": "Tue, 22 Dec 2026 22:22:34 GMT",
-      "visto": "2026-12-23T02:18:14.687193+00:00"
+      "last_modified": "Wed, 23 Dec 2026 08:52:39 GMT",
+      "visto": "2026-12-23T13:59:53.826907+00:00"
     },
     "https://dax.tips/feed/": {
       "etag": "\"1006a5f49b3dab6595837c5d57af17e1\"",
       "last_modified": "Thu, 05 Nov 2026 00:29:35 GMT",
-      "visto": "2026-12-23T02:18:14.687197+00:00"
+      "visto": "2026-12-23T13:59:53.826911+00:00"
     },
     "https://deepmind.google/blog/rss.xml": {
-      "etag": "\"Tg8sEw\"",
+      "etag": "\"McHaLw\"",
       "last_modified": null,
-      "visto": "2026-12-23T02:18:14.687205+00:00"
+      "visto": "2026-12-23T13:59:53.826921+00:00"
     },
     "https://www.noahpinion.blog/feed": {
-      "etag": "W/\"f2515-wL002vhk7eHRxtbIZQLTC4019s4\"",
+      "etag": "W/\"ef3e3-MaUimxGifYN0J2jj6XOQ8tnp25Q\"",
       "last_modified": null,
-      "visto": "2026-12-23T02:18:14.687211+00:00"
+      "visto": "2026-12-23T13:59:53.826935+00:00"
     },
     "https://www.anaitgames.com/feed": {
-      "etag": "\"6b2a4edf-15d7b\"",
-      "last_modified": "Tue, 22 Dec 2026 10:20:15 GMT",
-      "visto": "2026-12-23T02:18:14.687225+00:00"
+      "etag": "\"6b2ba2ea-163a0\"",
+      "last_modified": "Wed, 23 Dec 2026 10:31:06 GMT",
+      "visto": "2026-12-23T13:59:53.826958+00:00"
     },
     "https://huggingface.co/blog/feed.xml": {
       "etag": "W/\"7ab6-uNwIQk9yXLaP4w7f+q0san3cZSQ\"",
       "last_modified": null,
-      "visto": "2026-12-23T02:18:14.687203+00:00"
+      "visto": "2026-12-23T13:59:53.826918+00:00"
     },
     "https://www.eurogamer.es/feed": {
       "etag": null,
-      "last_modified": "Tue, 22 Dec 2026 22:00:00 GMT",
-      "visto": "2026-12-23T02:18:14.687223+00:00"
+      "last_modified": "Wed, 23 Dec 2026 09:57:00 GMT",
+      "visto": "2026-12-23T13:59:53.826954+00:00"
+    },
+    "https://arstechnica.com/ai/feed/": {
+      "etag": "\"a06367ed8657d540f54f7240c6959baa\"",
+      "last_modified": "Wed, 23 Dec 2026 13:11:48 GMT",
+      "visto": "2026-12-23T13:59:53.826925+00:00"
+    },
+    "https://github.com/anomalyco/opencode/releases.atom": {
+      "etag": "W/\"0d29f577d8fb8a8b3016e7f0ffbe12a0\"",
+      "last_modified": null,
+      "visto": "2026-12-23T13:59:53.826931+00:00"
     }
   }
 }

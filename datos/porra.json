@@ -40,6 +40,169 @@
     "fin": "2026-12-27",
     "resultados": []
   },
-  "pendientes": [],
+  "pendientes": [
+    {
+      "message_id": 274,
+      "id": "espn-401878737",
+      "tematica": "premier",
+      "tipo_deporte": "futbol",
+      "liga": "eng.1",
+      "competicion": "Premier League",
+      "semana": "2026-W52",
+      "fecha_utc": "2026-12-26T12:30:00Z",
+      "fecha_local": "2026-12-26",
+      "local": "Aston Villa",
+      "visitante": "Leeds United",
+      "opciones": [
+        "Gana Aston Villa",
+        "Empate",
+        "Gana Leeds United"
+      ]
+    },
+    {
+      "message_id": 275,
+      "id": "espn-401879197",
+      "tematica": "premier",
+      "tipo_deporte": "futbol",
+      "liga": "eng.1",
+      "competicion": "Premier League",
+      "semana": "2026-W52",
+      "fecha_utc": "2026-12-26T15:00:00Z",
+      "fecha_local": "2026-12-26",
+      "local": "Everton",
+      "visitante": "Sunderland",
+      "opciones": [
+        "Gana Everton",
+        "Empate",
+        "Gana Sunderland"
+      ]
+    },
+    {
+      "message_id": 276,
+      "id": "espn-401878734",
+      "tematica": "premier",
+      "tipo_deporte": "futbol",
+      "liga": "eng.1",
+      "competicion": "Premier League",
+      "semana": "2026-W52",
+      "fecha_utc": "2026-12-26T15:00:00Z",
+      "fecha_local": "2026-12-26",
+      "local": "Fulham",
+      "visitante": "Brighton & Hove Albion",
+      "opciones": [
+        "Gana Fulham",
+        "Empate",
+        "Gana Brighton & Hove Albion"
+      ]
+    },
+    {
+      "message_id": 277,
+      "id": "espn-401879196",
+      "tematica": "premier",
+      "tipo_deporte": "futbol",
+      "liga": "eng.1",
+      "competicion": "Premier League",
+      "semana": "2026-W52",
+      "fecha_utc": "2026-12-26T15:00:00Z",
+      "fecha_local": "2026-12-26",
+      "local": "Ipswich Town",
+      "visitante": "Brentford",
+      "opciones": [
+        "Gana Ipswich Town",
+        "Empate",
+        "Gana Brentford"
+      ]
+    },
+    {
+      "message_id": 278,
+      "id": "espn-401878731",
+      "tematica": "premier",
+      "tipo_deporte": "futbol",
+      "liga": "eng.1",
+      "competicion": "Premier League",
+      "semana": "2026-W52",
+      "fecha_utc": "2026-12-26T15:00:00Z",
+      "fecha_local": "2026-12-26",
+      "local": "Tottenham Hotspur",
+      "visitante": "AFC Bournemouth",
+      "opciones": [
+        "Gana Tottenham Hotspur",
+        "Empate",
+        "Gana AFC Bournemouth"
+      ]
+    },
+    {
+      "message_id": 279,
+      "id": "espn-401878733",
+      "tematica": "premier",
+      "tipo_deporte": "futbol",
+      "liga": "eng.1",
+      "competicion": "Premier League",
+      "semana": "2026-W52",
+      "fecha_utc": "2026-12-26T17:30:00Z",
+      "fecha_local": "2026-12-26",
+      "local": "Hull City",
+      "visitante": "Liverpool",
+      "opciones": [
+        "Gana Hull City",
+        "Empate",
+        "Gana Liverpool"
+      ]
+    },
+    {
+      "message_id": 280,
+      "id": "espn-401878732",
+      "tematica": "premier",
+      "tipo_deporte": "futbol",
+      "liga": "eng.1",
+      "competicion": "Premier League",
+      "semana": "2026-W52",
+      "fecha_utc": "2026-12-26T20:00:00Z",
+      "fecha_local": "2026-12-26",
+      "local": "Newcastle United",
+      "visitante": "Manchester City",
+      "opciones": [
+        "Gana Newcastle United",
+        "Empate",
+        "Gana Manchester City"
+      ]
+    },
+    {
+      "message_id": 281,
+      "id": "espn-401878736",
+      "tematica": "premier",
+      "tipo_deporte": "futbol",
+      "liga": "eng.1",
+      "competicion": "Premier League",
+      "semana": "2026-W52",
+      "fecha_utc": "2026-12-27T14:00:00Z",
+      "fecha_local": "2026-12-27",
+      "local": "Coventry City",
+      "visitante": "Chelsea",
+      "opciones": [
+        "Gana Coventry City",
+        "Empate",
+        "Gana Chelsea"
+      ]
+    },
+    {
+      "message_id": 282,
+      "id": "espn-401878735",
+      "tematica": "premier",
+      "tipo_deporte": "futbol",
+      "liga": "eng.1",
+      "competicion": "Premier League",
+      "semana": "2026-W52",
+      "fecha_utc": "2026-12-27T19:00:00Z",
+      "fecha_local": "2026-12-27",
+      "local": "Crystal Palace",
+      "visitante": "Arsenal",
+      "opciones": [
+        "Gana Crystal Palace",
+        "Empate",
+        "Gana Arsenal"
+      ]
+    }
+  ],
   "cerradas_ids": []
 }
