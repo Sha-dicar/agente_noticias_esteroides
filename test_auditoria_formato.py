@@ -56,7 +56,10 @@ class LectorEstricto(HTMLParser):
         self.errores = []
 
     def handle_starttag(self, etiqueta, atributos):
-        if etiqueta not in ("a", "b", "i"):
+        # Telegram admite citas plegables, pero no unas dentro de otras.
+        plegable = (etiqueta == "blockquote" and atributos == [("expandable", None)]
+                    and "blockquote" not in self.pila)
+        if etiqueta not in ("a", "b", "i") and not plegable:
             self.errores.append(f"<{etiqueta}>")
         self.pila.append(etiqueta)
 

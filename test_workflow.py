@@ -258,14 +258,45 @@ class TestWorkflow(unittest.TestCase):
             guardar,
         )
 
-    def test_horarios_y_zona_horaria_sin_cambios(self):
-        for cron in ("17 7 * * *", "17 15 * * *", "17 23 * * *"):
-            self.assertIn(f"cron: '{cron}'", self.texto)
+    def test_se_intenta_cada_20_minutos_y_decide_turnos_py(self):
+        # GitHub retrasa horas las ejecuciones: con un solo intento por turno,
+        # el boletín de las 07:17 llegó a salir a las 14:59.
+        self.assertIn("cron: '7,27,47 * * * *'", self.texto)
+        self.assertEqual(self.texto.count("- cron:"), 1)
+        self.assertIn("turnos.py reservar historial-repo/datos/turno.json", self.texto)
+        # Los dos trabajos miran la hora de Madrid, no la UTC de GitHub.
+        self.assertEqual(self.texto.count("TZ: Europe/Madrid"), 2)
 
-        self.assertEqual(
-            self.texto.count("timezone: 'Europe/Madrid'"),
-            3,
-        )
+    def test_el_turno_se_sube_antes_de_enviar(self):
+        turno = self.texto[self.texto.index("\n  turno:\n"):self.texto.index("\n  radar:\n")]
+        self.assertLess(turno.index("turnos.py reservar"), turno.index("git push"))
+        self.assertIn("set -euo pipefail", turno)
+        self.assertIn("vars.RADAR_PRODUCCION_ACTIVA == 'true'", turno)
+        self.assertNotIn("TELEGRAM", turno)
+        radar = self.texto[self.texto.index("\n  radar:\n"):]
+        self.assertIn("needs: turno", radar)
+        # Si la reserva no se pudo subir, no se envía nada.
+        self.assertIn("github.event_name != 'schedule' || "
+                      "(needs.turno.result == 'success' && "
+                      "needs.turno.outputs.momento != '')", radar)
+
+    def test_en_las_manuales_tambien_se_publica_la_web(self):
+        # Ahí el trabajo "turno" se omite; sin !cancelled() GitHub omitiría
+        # también los que dependen de él.
+        web = self.texto[self.texto.index("\n  web:\n"):]
+        self.assertIn("!cancelled() && needs.radar.result == 'success'", web)
+
+    def test_el_turno_se_cierra_antes_de_guardar_el_historial(self):
+        cerrar = self._bloque("Cerrar el turno")
+        self.assertIn("always() && github.event_name == 'schedule'", cerrar)
+        self.assertIn('turnos.py cerrar historial-repo/datos/turno.json "$RUNNER_TEMP/radar.log"',
+                      cerrar)
+        self.assertLess(self.texto.index("- name: Cerrar el turno"),
+                        self.texto.index("- name: Guardar historial en la rama"))
+        self.assertIn("git add -f datos/turno.json",
+                      self._bloque("Guardar historial en la rama"))
+        self.assertIn("steps.radar.outcome != 'success'",
+                      self._bloque("Liberar el turno si no se llegó a enviar"))
 
     def test_permisos_y_concurrencia_sin_cambios(self):
         self.assertIn("permissions:\n  contents: write", self.texto)
@@ -346,12 +377,10 @@ class TestWorkflow(unittest.TestCase):
         self.assertIn("resultados=no", tramo)
         self.assertEqual(
             self._condicion_previa("resultados=si"),
-            'if [ "$EVENTO_CRON" = "17 7 * * *" ]; then',
+            'if [ "$TURNO" = "manana" ]; then',
         )
-        # La de las 15:17 solo se nombra para fijar el momento de las
-        # secciones ("tarde"): se queda sin resultados ni tendencias.
-        self.assertEqual(tramo.count("17 15"), 1)
-        self.assertIn('"17 15 * * *") momento=tarde ;;', tramo)
+        # La de la tarde no se nombra: va sin resultados ni tendencias.
+        self.assertNotIn("tarde", tramo)
 
     def test_tendencias_solo_en_la_ejecucion_de_la_noche(self):
         tramo = self._tramo_schedule()
@@ -359,7 +388,7 @@ class TestWorkflow(unittest.TestCase):
         self.assertIn("tendencias=no", tramo)
         self.assertEqual(
             self._condicion_previa("tendencias=si"),
-            'if [ "$EVENTO_CRON" = "17 23 * * *" ]; then',
+            'if [ "$TURNO" = "noche" ]; then',
         )
 
     def test_input_tendencias_manual_por_defecto_no(self):
@@ -414,7 +443,7 @@ class TestWorkflow(unittest.TestCase):
         self.assertIn("efemeride=no", tramo)
         self.assertEqual(
             self._condicion_previa("efemeride=si"),
-            'if [ "$EVENTO_CRON" = "17 7 * * *" ]; then',
+            'if [ "$TURNO" = "manana" ]; then',
         )
 
     def test_input_efemeride_manual_por_defecto_no(self):
@@ -450,7 +479,7 @@ class TestWorkflow(unittest.TestCase):
         self.assertIn("porra=no", tramo)
         self.assertEqual(
             self._condicion_previa("porra=si"),
-            'if [ "$EVENTO_CRON" = "17 7 * * *" ]; then',
+            'if [ "$TURNO" = "manana" ]; then',
         )
 
     def test_input_porra_manual_por_defecto_no(self):
@@ -531,11 +560,12 @@ class TestWorkflow(unittest.TestCase):
         self.assertIn("for item in fallidos[:15]:", resumen)
         self.assertIn("Fuentes con error:", resumen)
 
-    def test_secciones_auto_con_momento_del_cron(self):
+    def test_secciones_auto_con_momento_del_turno(self):
         tramo = self._tramo_schedule()
         self.assertIn("secciones=auto", tramo)
-        self.assertIn('"17 7 * * *") momento=manana ;;', tramo)
-        self.assertIn('"17 23 * * *") momento=noche ;;', tramo)
+        self.assertIn('momento="$TURNO"', tramo)
+        self.assertIn("TURNO: ${{ needs.turno.outputs.momento }}",
+                      self._bloque("Determinar modo"))
 
     def test_web_se_publica_sin_romper_el_envio(self):
         self.assertIn("uses: actions/upload-pages-artifact@v4", self.texto)

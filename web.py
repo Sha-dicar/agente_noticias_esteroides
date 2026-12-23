@@ -10,8 +10,9 @@ el historial en estos archivos, que se pueden abrir sin servidor:
     datos.json    radar y secciones en JSON para reutilizarlos
 
 y, desde web_extras.py, boletin.html (secciones + quiz interactivo),
-estadisticas.html (gráficas SVG), semana.epub, manifest.webmanifest e
-icono.svg (para instalar la web en el móvil).
+estadisticas.html (gráficas SVG), semana.epub, manifest.webmanifest,
+icono.svg (para instalar la web en el móvil) y palabra.html (juego diario,
+definido en web_palabra.py).
 
 Interfaz para noticias.py / el workflow:
 
@@ -53,10 +54,13 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
 
+import web_palabra
+
 
 # --- Constantes -------------------------------------------------------------
 
 DIAS_ARCHIVO = 30          # días que muestra la hemeroteca
+DIAS_MINIMOS_GRAFICA = 7   # con poco historial, la gráfica no baja de aquí
 MAX_DESCRIPCION = 260      # caracteres de la descripción en la portada
 MAX_FEED_HISTORIAL = 50    # entradas del feed cuando el radar viene vacío
 MAX_JUEGO = 120            # titulares como máximo dentro del juego
@@ -451,6 +455,17 @@ def titulo_de_categoria(cat_id, titulos):
     return titulos.get(cat_id) or cat_id.replace("_", " ").capitalize()
 
 
+def dias_de_grafica(primer_dia, hoy, maximo):
+    """Días que debe pintar una gráfica: desde el primero con datos hasta hoy.
+
+    Nunca más de `maximo` ni menos de DIAS_MINIMOS_GRAFICA. Así un historial
+    de tres días no sale como tres barras perdidas en un hueco de noventa.
+    """
+    con_datos = (hoy - primer_dia).days + 1
+    numero = min(maximo, max(DIAS_MINIMOS_GRAFICA, con_datos))
+    return [hoy - timedelta(days=i) for i in range(numero - 1, -1, -1)]
+
+
 # --- Plantillas comunes -----------------------------------------------------
 
 FAVICON = "data:image/svg+xml," + urllib.parse.quote(
@@ -465,7 +480,7 @@ CSS = """
   --sombra:0 1px 2px rgba(0,0,0,.06),0 4px 14px rgba(0,0,0,.05);
   --serif:Georgia,"Times New Roman",Cambria,serif;
   --sans:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
-  color-scheme:light;
+  --bajo-barra:70px; color-scheme:light;
 }
 @media (prefers-color-scheme:dark){
   :root:not([data-tema="claro"]){
@@ -503,15 +518,21 @@ a:hover{color:var(--acento)}
 @media (max-width:600px){
   .barra{position:static}
   .barra .envoltura{gap:6px;padding-top:6px;padding-bottom:6px}
-  .nav a{padding:4px 8px;font-size:.85rem}
-  .boton{padding:4px 10px;font-size:.85rem}
+  .nav{order:3;width:100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+  .nav a{padding:6px 9px;font-size:.85rem;white-space:nowrap}
+  .boton{padding:5px 10px;font-size:.85rem}
 }
 .cabecera{text-align:center;padding:28px 0 18px;border-bottom:3px double var(--tinta);margin-bottom:18px}
 .cabecera h1{font:700 clamp(2.2rem,7vw,4.2rem)/1 var(--serif);margin:0;letter-spacing:-.02em}
+/* Solo la portada lleva el título gigante: en las demás empujaba el contenido. */
+.cabecera:not(.principal){padding:20px 0 14px}
+.cabecera:not(.principal) h1{font-size:clamp(1.7rem,5vw,2.6rem)}
 .cabecera .fecha{margin:10px 0 0;color:var(--suave)}
 .cabecera .edicion{display:inline-block;margin-top:8px;font-size:.85rem;padding:2px 10px;
   border:1px solid var(--linea);border-radius:999px}
-.herramientas{display:flex;flex-direction:column;gap:10px;margin:0 0 18px;scroll-margin-top:70px}
+.herramientas{display:flex;flex-direction:column;gap:10px;margin:0 0 18px;scroll-margin-top:var(--bajo-barra)}
+.fila-herramientas{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.fila-herramientas .contador{margin-right:auto}
 .cabecera .edicion a{color:var(--acento)}
 .buscador{width:100%;font:inherit;padding:10px 14px;border:1px solid var(--linea);border-radius:12px;
   background:var(--papel);color:var(--tinta)}
@@ -520,25 +541,61 @@ a:hover{color:var(--acento)}
   border-radius:999px;padding:4px 11px;cursor:pointer}
 .chip[aria-pressed="true"]{background:var(--tinta);color:var(--fondo)}
 .chip .n{opacity:.65;margin-left:4px}
+/* En el móvil los filtros van en una sola línea que se desliza con el dedo:
+   diez chips en cuatro filas empujaban las noticias fuera de la pantalla. */
+@media (max-width:600px){
+  .chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -16px;padding:2px 16px}
+  .chip{white-space:nowrap;flex:none;padding:7px 13px}
+}
 .contador{color:var(--suave);font-size:.9rem;margin:0}
 .bloque{margin:0 0 30px}
 .bloque>h2{font:700 1.45rem var(--serif);margin:0 0 12px;padding-bottom:6px;border-bottom:1px solid var(--tinta);
   display:flex;align-items:baseline;gap:8px}
 .bloque>h2 .n{font:400 .85rem var(--sans);color:var(--suave)}
 .rejilla{display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(260px,1fr))}
+/* Las secciones del boletín tienen alturas muy distintas: en columnas cada
+   tarjeta ocupa solo lo suyo y no quedan huecos. */
+.columnas{columns:3 300px;column-gap:16px}
+.columnas .tarjeta{break-inside:avoid;margin:0 0 16px}
+/* En la hemeroteca puede haber miles de titulares: el navegador no dibuja lo
+   que queda lejos. En la portada no, porque los saltos caerían mal. */
+.dia{content-visibility:auto;contain-intrinsic-size:auto 4000px}
+.bloque{scroll-margin-top:var(--bajo-barra)}
 .tarjeta{background:var(--papel);border:1px solid var(--linea);border-radius:14px;overflow:hidden;
   box-shadow:var(--sombra);display:flex;flex-direction:column}
 .tarjeta .cuerpo{padding:14px 16px 16px;display:flex;flex-direction:column;gap:6px;flex:1}
 .foto{aspect-ratio:16/9;background:var(--chip);overflow:hidden}
 .foto img{width:100%;height:100%;object-fit:cover;display:block}
+.foto a{display:block;height:100%}
 .etiqueta{font-size:.72rem;letter-spacing:.06em;text-transform:uppercase;color:var(--acento);font-weight:700}
 .noticia h3{font:700 1.12rem/1.3 var(--serif);margin:0}
+/* Una dirección larguísima en un titular se parte en vez de salirse. */
+.noticia h3,.desc,.pregunta,.lista .titular,.lectura li a{overflow-wrap:anywhere;min-width:0}
 .noticia h3 a{text-decoration:none}
 .meta{font-size:.82rem;color:var(--suave);margin:0}
 .desc{margin:0;font-size:.93rem;color:var(--suave)}
-.pie{margin-top:auto;padding-top:6px;display:flex;justify-content:flex-end}
-.guardar{font:inherit;font-size:.8rem;background:none;border:1px solid var(--linea);color:var(--suave);
-  border-radius:999px;padding:3px 10px;cursor:pointer}
+.pie{margin-top:auto;padding-top:6px;display:flex;justify-content:flex-end;gap:6px}
+.guardar,.compartir{font:inherit;font-size:.8rem;background:none;border:1px solid var(--linea);color:var(--suave);
+  border-radius:999px;padding:4px 11px;cursor:pointer}
+.guardar:hover,.compartir:hover{border-color:var(--acento);color:var(--acento)}
+/* Leída: foto apagada y titular fino y gris. Bajar la opacidad del texto lo
+   dejaba por debajo del contraste mínimo para leerlo bien. */
+.noticia.leida .foto{opacity:.45}
+.noticia.leida h3{color:var(--suave);font-weight:400}
+.noticia.leida .etiqueta::after{content:" · leída";color:var(--suave)}
+.noticia:focus-within{border-color:var(--acento)}
+.arriba{position:fixed;right:16px;bottom:16px;z-index:6;width:44px;height:44px;border-radius:50%;
+  border:1px solid var(--linea);background:var(--papel);color:var(--tinta);box-shadow:var(--sombra);
+  font-size:1.2rem;cursor:pointer}
+/* Sin teclado (móvil, tableta) los atajos no sirven de nada. */
+@media (hover:none){#ver-atajos{display:none}}
+.atajos{border:1px solid var(--linea);border-radius:14px;background:var(--papel);color:var(--tinta);
+  max-width:360px;padding:18px 22px}
+.atajos::backdrop{background:rgba(0,0,0,.45)}
+.atajos h2{font:700 1.2rem var(--serif);margin:0 0 10px}
+.atajos p{margin:0 0 8px}
+.atajos kbd{display:inline-block;min-width:1.8em;text-align:center;margin-right:8px;border:1px solid var(--linea);
+  border-radius:6px;background:var(--chip)}
 .guardar[aria-pressed="true"]{background:var(--acento-suave);color:var(--acento);border-color:var(--acento)}
 @media (min-width:760px){.rejilla .noticia.destacada{grid-column:span 2}
   .noticia.destacada h3{font-size:1.5rem}}
@@ -570,6 +627,7 @@ a:hover{color:var(--acento)}
 .grafica{display:flex;align-items:flex-end;gap:3px;height:120px;padding:8px;background:var(--papel);
   border:1px solid var(--linea);border-radius:14px}
 .grafica .col{flex:1;display:flex;flex-direction:column;justify-content:flex-end;height:100%}
+.grafica a.col:focus-visible .valor{opacity:1}
 .grafica .valor{background:var(--acento);border-radius:3px 3px 0 0;min-height:1px;opacity:.85}
 .grafica .col:hover .valor{opacity:1}
 .ejes{display:flex;justify-content:space-between;color:var(--suave);font-size:.75rem;margin:4px 2px 18px}
@@ -629,7 +687,7 @@ a:hover{color:var(--acento)}
 .indice{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 18px}
 .indice a{text-decoration:none;font-size:.85rem;background:var(--chip);border-radius:999px;padding:4px 11px;
   max-width:100%;overflow-wrap:anywhere}
-.seccion-grande{margin:0 0 22px;scroll-margin-top:70px}
+.seccion-grande{margin:0 0 22px;scroll-margin-top:var(--bajo-barra)}
 .seccion-grande .cuerpo{padding:18px 22px 22px;gap:10px}
 .seccion-grande h2{font:700 clamp(1.4rem,4vw,1.9rem)/1.2 var(--serif);margin:0;overflow-wrap:anywhere}
 .seccion-grande .texto{font-size:1.08rem;line-height:1.6}
@@ -642,6 +700,30 @@ a:hover{color:var(--acento)}
 .quiz-marcador{background:var(--papel);border:1px solid var(--linea);border-radius:12px;padding:10px 14px;
   margin:0 0 14px;display:flex;flex-wrap:wrap;gap:6px;align-items:baseline}
 :fullscreen{overflow:auto;background:var(--fondo)}
+/* --- La palabra del día --- */
+.pestanas{display:flex;gap:6px;justify-content:center;margin:0 0 18px;flex-wrap:wrap}
+.pestanas a{text-decoration:none;font-size:.92rem;background:var(--chip);border-radius:999px;padding:6px 14px}
+.pestanas a[aria-current="true"]{background:var(--tinta);color:var(--fondo)}
+.centrado{text-align:center}
+.juego-palabra .mensaje{text-align:center;min-height:1.6em}
+.tablero{display:grid;gap:6px;justify-content:center}
+.fila-letras{display:flex;gap:6px}
+.letra{display:inline-flex;align-items:center;justify-content:center;width:min(50px,15vw);aspect-ratio:1;
+  border:2px solid var(--linea);border-radius:8px;background:var(--papel);
+  font:700 1.6rem var(--sans);text-transform:uppercase}
+.letra.puesta{border-color:var(--suave)}
+.letra.bien,.tecla.bien{background:#1e7b34;border-color:#1e7b34;color:#fff}
+.letra.cerca,.tecla.cerca{background:#8a6100;border-color:#8a6100;color:#fff}
+.letra.nada,.tecla.nada{background:#6b6963;border-color:#6b6963;color:#fff}
+.leyenda{font-size:.85rem;color:var(--suave);text-align:center;margin:0 0 14px}
+.leyenda .letra{width:24px;font-size:.85rem;border-radius:5px;margin-left:8px;vertical-align:middle}
+.teclado{display:grid;gap:6px;margin:0 0 18px}
+.fila-teclas{display:flex;gap:5px;justify-content:center}
+.tecla{font:600 1rem var(--sans);text-transform:uppercase;flex:1 1 0;min-width:0;max-width:46px;height:48px;padding:0;
+  border:1px solid var(--linea);border-radius:8px;background:var(--chip);color:var(--tinta);cursor:pointer}
+.tecla.ancha{flex:1.7 1 0;max-width:80px;font-size:.78rem}
+@media print{.barra,.herramientas,.pie,.arriba,.lectura{display:none!important}
+  .tarjeta{box-shadow:none;break-inside:avoid}}
 """
 
 # Se ejecuta en <head> para aplicar el tema guardado sin parpadeo y para
@@ -691,6 +773,36 @@ JS_COMUN = """
     });
   }
   refrescar(); setInterval(refrescar,60000);
+  // En el móvil la barra se desliza: que se vea siempre la página actual.
+  var nav=document.querySelector('.nav'), aqui=nav&&nav.querySelector('[aria-current]');
+  if(aqui){nav.scrollLeft=aqui.offsetLeft-nav.offsetLeft-(nav.clientWidth-aqui.offsetWidth)/2;}
+  // Los saltos internos paran justo debajo de la barra, que según el ancho
+  // ocupa una, dos o tres líneas (y en el móvil no está fija).
+  var barra=document.querySelector('.barra');
+  function medir(){
+    var fija=barra&&getComputedStyle(barra).position==='sticky';
+    raiz.style.setProperty('--bajo-barra',((fija?barra.offsetHeight:0)+12)+'px');
+  }
+  medir(); window.addEventListener('resize',medir);
+  // Botón de volver arriba: solo cuando ya se ha bajado bastante.
+  var arriba=document.getElementById('arriba');
+  if(arriba){
+    var mirar=function(){arriba.classList.toggle('oculto',window.scrollY<900);};
+    window.addEventListener('scroll',mirar,{passive:true}); mirar();
+    arriba.addEventListener('click',function(){window.scrollTo(0,0);});
+  }
+  // Comparte con el menú del sistema (móvil) o copia el texto (ordenador).
+  window.radarCompartir=function(datos,texto,boton){
+    if(navigator.share){navigator.share(datos).catch(function(){});return;}
+    // El texto original se apunta una sola vez: con dos pulsaciones seguidas
+    // se tomaría "✓ Copiado" por el original y ya no se quitaría nunca.
+    if(!boton.hasAttribute('data-texto')){boton.setAttribute('data-texto',boton.textContent);}
+    function decir(t){boton.textContent=t;
+      setTimeout(function(){boton.textContent=boton.getAttribute('data-texto');},1500);}
+    if(!navigator.clipboard){decir('No se puede copiar');return;}
+    navigator.clipboard.writeText(texto).then(function(){decir('✓ Copiado');},
+      function(){decir('No se puede copiar');});
+  };
 })();
 """
 
@@ -716,6 +828,7 @@ JS_FILTROS = """
       if(ok&&filtro!=='todas'){
         if(filtro==='seguidos'){ok=el.hasAttribute('data-seguido');}
         else if(filtro==='guardadas'){ok=!!guardadas[el.getAttribute('data-id')];}
+        else if(filtro==='sinleer'){ok=!el.classList.contains('leida');}
         else{ok=el.getAttribute('data-cat')===filtro;}
       }
       el.classList.toggle('oculto',!ok); if(ok){visibles++;}
@@ -727,12 +840,29 @@ JS_FILTROS = """
     var nada=document.getElementById('sin-resultados');
     if(nada){nada.classList.toggle('oculto',visibles>0||elementos.length===0);}
   };
-  if(caja){caja.addEventListener('input',window.radarFiltrar);}
-  chips.forEach(function(c){c.addEventListener('click',function(){
-    filtro=c.getAttribute('data-filtro');
-    chips.forEach(function(o){o.setAttribute('aria-pressed',o===c?'true':'false');});
+  if(caja){
+    // Un solo filtrado por fotograma aunque se teclee muy deprisa.
+    var pendiente=0;
+    caja.addEventListener('input',function(){
+      cancelAnimationFrame(pendiente); pendiente=requestAnimationFrame(window.radarFiltrar);});
+    caja.addEventListener('keydown',function(ev){
+      if(ev.key==='Escape'){caja.value='';window.radarFiltrar();caja.blur();}});
+  }
+  function elegir(nuevo){
+    filtro=nuevo;
+    chips.forEach(function(o){
+      o.setAttribute('aria-pressed',o.getAttribute('data-filtro')===nuevo?'true':'false');});
     window.radarFiltrar();
-  });});
+  }
+  chips.forEach(function(c){c.addEventListener('click',function(){
+    elegir(c.getAttribute('data-filtro'));});});
+  // Un enlace interno a algo que el filtro esconde (una barra de la gráfica)
+  // quita el filtro; si no, al pulsarlo no pasaría nada.
+  document.addEventListener('click',function(ev){
+    var a=ev.target.closest&&ev.target.closest('a[href^="#"]');
+    var destino=a&&document.getElementById(a.getAttribute('href').slice(1));
+    if(destino&&destino.closest('.oculto')){if(caja){caja.value='';} elegir('todas');}
+  });
   document.addEventListener('keydown',function(ev){
     if(ev.key==='/'&&caja&&document.activeElement!==caja){ev.preventDefault();caja.focus();}
   });
@@ -795,6 +925,81 @@ JS_GUARDADAS = """
   if(vaciar){vaciar.addEventListener('click',function(){
     if(confirm('¿Vaciar la lista de lectura?')){escribir({});actualizar();}});}
   actualizar();
+})();
+"""
+
+# Portada: noticias leídas, compartir, escuchar los titulares y atajos.
+JS_NOTICIAS = """
+(function(){
+  var CLAVE='radar-leidas', MAXIMO=800;
+  var articulos=Array.prototype.slice.call(document.querySelectorAll('.noticia[data-id]'));
+  function leer(){try{var d=JSON.parse(localStorage.getItem(CLAVE)||'[]');
+    return Array.isArray(d)?d:[];}catch(e){return [];}}
+  function pintar(){
+    var d=leer(), sin=0;
+    articulos.forEach(function(a){
+      var si=d.indexOf(a.getAttribute('data-id'))!==-1;
+      a.classList.toggle('leida',si); if(!si){sin++;}
+    });
+    var n=document.getElementById('n-sinleer'); if(n){n.textContent=sin;}
+  }
+  function abrir(ev){
+    var a=ev.target.closest&&ev.target.closest('.noticia a'); if(!a||ev.button===2){return;}
+    var id=a.closest('.noticia').getAttribute('data-id'), d=leer();
+    if(d.indexOf(id)===-1){d.push(id);
+      try{localStorage.setItem(CLAVE,JSON.stringify(d.slice(-MAXIMO)));}catch(e){}}
+    pintar();
+  }
+  document.addEventListener('click',abrir);
+  document.addEventListener('auxclick',abrir);  // botón central: otra pestaña
+  document.querySelectorAll('.compartir').forEach(function(b){b.addEventListener('click',function(){
+    var a=b.closest('.noticia'), t=a.getAttribute('data-titulo'), u=a.getAttribute('data-enlace');
+    window.radarCompartir({title:t,url:u},t+' '+u,b);
+  });});
+
+  // Escuchar: lee en voz alta los titulares que se están viendo.
+  var voz=document.getElementById('escuchar'), habla=window.speechSynthesis, leyendo=0;
+  function visibles(){return articulos.filter(function(a){return !a.classList.contains('oculto');});}
+  function callar(){leyendo=0;habla.cancel();voz.textContent='🔊 Escuchar';voz.setAttribute('aria-pressed','false');}
+  if(voz&&habla&&window.SpeechSynthesisUtterance){
+    voz.classList.remove('oculto');
+    voz.addEventListener('click',function(){
+      if(leyendo){callar();return;}
+      var titulares=visibles().map(function(a){return a.getAttribute('data-titulo');});
+      if(!titulares.length){return;}
+      habla.cancel(); var turno=leyendo=Date.now();
+      voz.textContent='⏹ Parar'; voz.setAttribute('aria-pressed','true');
+      titulares.forEach(function(t,i){
+        var u=new SpeechSynthesisUtterance(t); u.lang='es-ES';
+        if(i===titulares.length-1){u.onend=u.onerror=function(){if(leyendo===turno){callar();}};}
+        habla.speak(u);
+      });
+    });
+    window.addEventListener('pagehide',function(){habla.cancel();});
+  }
+
+  // Atajos: j/k siguiente y anterior, s guardar, ? ayuda.
+  var ayuda=document.getElementById('atajos');
+  if(ayuda&&ayuda.showModal){
+    var ba=document.getElementById('ver-atajos'); ba.classList.remove('oculto');
+    ba.addEventListener('click',function(){ayuda.showModal();});
+    document.getElementById('cerrar-atajos').addEventListener('click',function(){ayuda.close();});
+  }
+  document.addEventListener('keydown',function(ev){
+    if(ev.ctrlKey||ev.metaKey||ev.altKey||/^(INPUT|TEXTAREA|SELECT)$/.test(ev.target.tagName)){return;}
+    if(ayuda&&ayuda.open){return;}
+    var actual=ev.target.closest?ev.target.closest('.noticia'):null;
+    if(ev.key==='j'||ev.key==='k'){
+      var lista=visibles().filter(function(a){return a.querySelector('h3 a');});
+      var i=lista.indexOf(actual)+(ev.key==='j'?1:-1);
+      if(i<0||i>=lista.length){return;}
+      ev.preventDefault();
+      var destino=lista[i].querySelector('h3 a');
+      destino.focus({preventScroll:true}); lista[i].scrollIntoView({block:'center'});
+    }else if(ev.key==='s'&&actual){ev.preventDefault();actual.querySelector('.guardar').click();}
+    else if(ev.key==='?'&&ayuda&&ayuda.showModal){ev.preventDefault();ayuda.showModal();}
+  });
+  pintar();
 })();
 """
 
@@ -983,8 +1188,8 @@ CSP = (
     "default-src 'none'; img-src 'self' https: http: data:; "
     "style-src 'unsafe-inline'; "
     "script-src " + " ".join(hash_csp(js) for js in (
-        JS_CABECERA, JS_COMUN, JS_FILTROS, JS_GUARDADAS, JS_JUEGO,
-        JS_BOLETIN)) + "; "
+        JS_CABECERA, JS_COMUN, JS_FILTROS, JS_GUARDADAS, JS_NOTICIAS,
+        JS_JUEGO, JS_BOLETIN, web_palabra.JS_PALABRA)) + "; "
     "manifest-src 'self'; base-uri 'none'; form-action 'none'"
 )
 
@@ -995,10 +1200,24 @@ PAGINAS_NAV = (
     ("boletin.html", "🗞️ Boletín"),
     ("archivo.html", "🗂️ Hemeroteca"),
     ("estadisticas.html", "📊 Estadísticas"),
-    ("juego.html", "🎯 Juego"),
+    ("juego.html", "🎯 Juegos"),
+)
+# Descargas y suscripción: en el pie, para que la barra quepa en una línea.
+PAGINAS_PIE = (
     ("feed.xml", "📡 Feed"),
     ("semana.epub", "📚 Semana en EPUB"),
 )
+JUEGOS = (
+    ("juego.html", "🎯 Adivina el medio"),
+    ("palabra.html", "🔤 La palabra del día"),
+)
+
+
+def pestanas_juegos(activo):
+    """Enlaces para pasar de un juego a otro."""
+    return ('<nav class="pestanas" aria-label="Juegos">' + "".join(
+        f'<a href="{archivo}"' + (' aria-current="true"' if archivo == activo else "")
+        + f">{texto}</a>" for archivo, texto in JUEGOS) + "</nav>")
 
 
 def pagina(titulo, activa, cuerpo, scripts=""):
@@ -1006,10 +1225,13 @@ def pagina(titulo, activa, cuerpo, scripts=""):
     enlaces = []
     for archivo, texto in PAGINAS_NAV:
         actual = ' aria-current="page"' if archivo == activa else ""
-        # El EPUB no es una página: "download" hace que se descargue.
-        if archivo.endswith(".epub"):
-            actual += ' download type="application/epub+zip"'
         enlaces.append(f'<a href="{archivo}"{actual}>{texto}</a>')
+    pie = []
+    for archivo, texto in PAGINAS_PIE:
+        # El EPUB no es una página: "download" hace que se descargue.
+        extra = (' download type="application/epub+zip"'
+                 if archivo.endswith(".epub") else "")
+        pie.append(f'<a href="{archivo}"{extra}>{texto}</a>')
     return f"""<!DOCTYPE html>
 <html lang="es">
 <head>
@@ -1037,7 +1259,8 @@ def pagina(titulo, activa, cuerpo, scripts=""):
 <main id="contenido" class="envoltura">
 {cuerpo}
 </main>
-<footer class="pie-pagina envoltura">Periódico personal generado automáticamente a partir de feeds públicos.
+<button type="button" class="arriba oculto" id="arriba" aria-label="Volver arriba">↑</button>
+<footer class="pie-pagina envoltura"><p>{' · '.join(pie)}</p>Periódico personal generado automáticamente a partir de feeds públicos.
 Los titulares y enlaces pertenecen a sus medios.</footer>
 <script>{JS_COMUN}</script>
 {scripts}
@@ -1096,10 +1319,14 @@ def html_noticia(noticia, referencia, destacada=False):
         atributos.append("data-seguido")
     partes = [f"<article {' '.join(atributos)}>"]
     if noticia["imagen"]:
-        partes.append(
-            f'<div class="foto"><img src="{esc(noticia["imagen"])}" alt="" '
-            'loading="lazy" decoding="async" referrerpolicy="no-referrer"></div>'
-        )
+        foto = (f'<img src="{esc(noticia["imagen"])}" alt="" '
+                'loading="lazy" decoding="async" referrerpolicy="no-referrer">')
+        if noticia["enlace"]:
+            # La foto también abre la noticia. Con el teclado y los lectores
+            # de pantalla basta el enlace del titular: este no se repite.
+            foto = (f'<a href="{esc(noticia["enlace"])}" target="_blank" '
+                    f'rel="noopener noreferrer" tabindex="-1" aria-hidden="true">{foto}</a>')
+        partes.append(f'<div class="foto">{foto}</div>')
     partes.append('<div class="cuerpo">')
     partes.append(f'<span class="etiqueta">{esc(noticia["categoria_titulo"])}</span>')
     estrella = ""
@@ -1119,8 +1346,10 @@ def html_noticia(noticia, referencia, destacada=False):
     partes.append(f'<p class="meta">{meta}</p>')
     if noticia["descripcion"]:
         partes.append(f'<p class="desc">{esc(noticia["descripcion"])}</p>')
+    compartir = ('<button type="button" class="compartir">📤 Compartir</button>'
+                 if noticia["enlace"] else "")
     partes.append(
-        '<div class="pie"><button type="button" class="guardar" '
+        f'<div class="pie">{compartir}<button type="button" class="guardar" '
         'aria-pressed="false">🔖 Guardar</button></div>'
     )
     partes.append("</div></article>")
@@ -1164,12 +1393,12 @@ def html_portada(categorias, secciones, ahora_local):
     texto_total = "1 noticia" if total == 1 else f"{total} noticias"
 
     partes = [
-        '<section class="cabecera">',
+        '<section class="cabecera principal">',
         f"<h1>{esc(NOMBRE_PERIODICO)}</h1>",
         f'<p class="fecha">{esc(fecha_larga(ahora_local, mayuscula=True))}</p>',
         f'<span class="edicion">Edición de {momento} · {ahora_local:%H:%M} · '
         f"{texto_total}"
-        + (' · <a href="#noticias">ir a las noticias ↓</a>' if total else "")
+        + (' · <a href="#boletin">ir al boletín ↓</a>' if total and secciones else "")
         + "</span>",
         "</section>",
         # Lista de lectura: la rellena el JS desde localStorage.
@@ -1180,24 +1409,31 @@ def html_portada(categorias, secciones, ahora_local):
         "</section>",
     ]
 
-    if secciones:
-        partes.append('<section class="bloque" aria-labelledby="titulo-boletin">'
-                      '<h2 id="titulo-boletin">Boletín<span class="n">'
-                      '<a href="boletin.html">a pantalla completa y con quiz →</a>'
-                      '</span></h2><div class="rejilla">')
-        partes.extend(html_seccion(s) for s in secciones)
-        partes.append("</div></section>")
-
     if total:
         conteos = [(c["id"], c["titulo"], len(c["noticias"]))
                    for c in categorias if c["noticias"]]
-        extra = [("guardadas", '🔖 Guardadas<span class="n" id="n-guardadas">0</span>')]
+        extra = [("sinleer", 'Sin leer<span class="n" id="n-sinleer">0</span>'),
+                 ("guardadas", '🔖 Guardadas<span class="n" id="n-guardadas">0</span>')]
         if any(n["seguido"] for c in categorias for n in c["noticias"]):
             extra.insert(0, ("seguidos", "⭐ Seguidos"))
         partes.append('<div class="herramientas" id="noticias">')
         partes.append(caja_buscar("Buscar en esta edición… (pulsa / )"))
         partes.append(chips_categorias(conteos, extra))
-        partes.append('<p class="contador" id="contador" aria-live="polite"></p></div>')
+        partes.append(
+            '<div class="fila-herramientas">'
+            '<p class="contador" id="contador" aria-live="polite"></p>'
+            # Los dos botones los enseña el JS si el navegador puede usarlos.
+            '<button type="button" class="boton oculto" id="escuchar" '
+            'aria-pressed="false">🔊 Escuchar</button>'
+            '<button type="button" class="boton oculto" id="ver-atajos">⌨️ Atajos</button>'
+            "</div></div>"
+            '<dialog class="atajos" id="atajos" aria-labelledby="titulo-atajos">'
+            '<h2 id="titulo-atajos">Atajos de teclado</h2>'
+            "<p><kbd>j</kbd>noticia siguiente</p><p><kbd>k</kbd>noticia anterior</p>"
+            "<p><kbd>Intro</kbd>abrir la noticia</p><p><kbd>s</kbd>guardar para luego</p>"
+            "<p><kbd>/</kbd>buscar</p><p><kbd>?</kbd>esta ayuda</p>"
+            '<button type="button" class="boton" id="cerrar-atajos">Cerrar</button></dialog>'
+        )
         partes.append('<p class="vacio oculto" id="sin-resultados">'
                       "Nada coincide con la búsqueda.</p>")
         for categoria in categorias:
@@ -1218,11 +1454,20 @@ def html_portada(categorias, secciones, ahora_local):
         partes.append('<p class="vacio">No hay noticias nuevas en esta edición. '
                       'Echa un vistazo a la <a href="archivo.html">hemeroteca</a>.</p>')
 
+    if secciones:
+        partes.append('<section class="bloque" id="boletin" aria-labelledby="titulo-boletin">'
+                      '<h2 id="titulo-boletin">Boletín<span class="n">'
+                      '<a href="boletin.html">a pantalla completa y con quiz →</a>'
+                      '</span></h2><div class="columnas">')
+        partes.extend(html_seccion(s) for s in secciones)
+        partes.append("</div></section>")
+
     # La lista de lectura vive en el navegador: también hace falta su script
-    # cuando esta edición no trae noticias. Los filtros, en cambio, no.
+    # cuando esta edición no trae noticias. Los demás, en cambio, no.
     scripts = f"<script>{JS_GUARDADAS}</script>"
     if total:
-        scripts += f"<script>{JS_FILTROS}</script>"
+        # Primero las leídas: el filtro "Sin leer" mira la marca que ponen.
+        scripts += f"<script>{JS_NOTICIAS}</script><script>{JS_FILTROS}</script>"
     titulo = f"{NOMBRE_PERIODICO} · {fecha_larga(ahora_local)}"
     return pagina(titulo, "index.html", "\n".join(partes), scripts)
 
@@ -1230,9 +1475,9 @@ def html_portada(categorias, secciones, ahora_local):
 # --- archivo.html -----------------------------------------------------------
 
 def html_grafica(entradas, ahora_local):
-    """Barras CSS con las noticias por día de los últimos DIAS_ARCHIVO días."""
-    hoy = ahora_local.date()
-    dias = [hoy - timedelta(days=i) for i in range(DIAS_ARCHIVO - 1, -1, -1)]
+    """Barras CSS con las noticias por día; cada una lleva a su día."""
+    dias = dias_de_grafica(min(e["visto"].date() for e in entradas),
+                           ahora_local.date(), DIAS_ARCHIVO)
     cuenta = {dia: 0 for dia in dias}
     for entrada in entradas:
         dia = entrada["visto"].date()
@@ -1244,15 +1489,17 @@ def html_grafica(entradas, ahora_local):
         numero = cuenta[dia]
         alto = round(100 * numero / maximo, 1)
         texto = f"{dia.day} de {MESES[dia.month - 1]}: {numero}"
-        columnas.append(
-            f'<div class="col" title="{esc(texto)}">'
-            f'<div class="valor" style="height:{alto}%"></div></div>'
-        )
-    descripcion = (f"Noticias por día en los últimos {DIAS_ARCHIVO} días; "
-                   f"máximo {max(cuenta.values())} en un día.")
+        barra = f'<span class="valor" style="height:{alto}%"></span>'
+        if numero:
+            columnas.append(f'<a class="col" href="#dia-{dia.isoformat()}" title="{esc(texto)}" '
+                            f'aria-label="{esc(texto)}">{barra}</a>')
+        else:
+            columnas.append(f'<div class="col" title="{esc(texto)}">{barra}</div>')
+    descripcion = (f"Noticias por día en los últimos {len(dias)} días; "
+                   f"máximo {max(cuenta.values())} en un día. Ir a un día:")
     return (
-        f'<div class="grafica" role="img" aria-label="{esc(descripcion)}">'
-        + "".join(columnas) + "</div>"
+        f'<nav class="grafica" aria-label="{esc(descripcion)}">'
+        + "".join(columnas) + "</nav>"
         f'<div class="ejes" aria-hidden="true"><span>{dias[0].day}/{dias[0].month}'
         f"</span><span>hoy</span></div>"
     )
@@ -1294,7 +1541,7 @@ def html_archivo(entradas, titulos, ahora_local):
         por_dia.setdefault(entrada["visto"].date(), []).append(entrada)
     for dia in sorted(por_dia, reverse=True):
         lista = por_dia[dia]
-        partes.append(f'<section class="bloque grupo dia"><h2>{esc(fecha_larga(dia, mayuscula=True))} '
+        partes.append(f'<section class="bloque grupo dia" id="dia-{dia.isoformat()}"><h2>{esc(fecha_larga(dia, mayuscula=True))} '
                       f'<span class="meta">({len(lista)})</span></h2><ul class="lista">')
         for entrada in lista:
             titulo = esc(entrada["titulo"])
@@ -1350,6 +1597,7 @@ def html_juego(titulares):
 <h1>Adivina el medio</h1>
 <p class="fecha">¿Qué medio publicó este titular? Responde con el ratón o con las teclas 1-4.</p>
 </section>
+{pestanas_juegos("juego.html")}
 <div class="juego">
 <div class="marcador" aria-live="polite">
 <div>Aciertos<b id="puntos">0</b></div>

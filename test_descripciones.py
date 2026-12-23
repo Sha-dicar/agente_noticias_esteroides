@@ -219,6 +219,10 @@ class TestSeleccionDescripcion(unittest.TestCase):
         self.assertTrue(fuentes._esta_contenido("Hola", "Hola mundo"))
         self.assertTrue(fuentes._esta_contenido("Hola", "Hola, mundo"))
         self.assertFalse(fuentes._esta_contenido("Hola", "Alhola"))
+        # La primera aparición no vale, pero la segunda sí.
+        self.assertTrue(fuentes._esta_contenido("sol", "girasol y sol"))
+        self.assertFalse(fuentes._esta_contenido("sol", "sol_1 y soles"))
+        self.assertTrue(fuentes._esta_contenido("a.b(", "x a.b( y"))
 
     def test_no_concatena_campos_distintos(self):
         entrada = {
@@ -761,6 +765,33 @@ class TestPublicidadYouTubeEnElRadar(unittest.TestCase):
         )
 
         self.assertEqual(resultado["noticias"][0]["descripcion"], "")
+
+
+class TestEnlacesDelCanal(unittest.TestCase):
+    VIDEO = "https://www.youtube.com/watch?v=x"
+
+    def limpiar(self, texto, enlace=VIDEO):
+        return descripciones.limpiar_descripcion_noticia("Título", texto, "Canal", enlace)
+
+    def test_se_queda_con_el_resumen_del_video(self):
+        casos = {
+            "Hablemos claro de la IA. ━━━━━━━━━━ 🚀 MIS RECURSOS": "Hablemos claro de la IA.",
+            "Resumen.\n__________\nSígueme en https://x.es": "Resumen.",
+            "Este es el resumen y va en la misma línea que nada más.\n"
+            "PDF: https://x.es\n━━━━━━━━\n🚀 MI ACADEMIA":
+                "Este es el resumen y va en la misma línea que nada más.",
+            "━━━━━━━━ Resumen. ━━━━━━━━ Redes": "Resumen.",
+            "CUPÓN en https://x.es\n========\nResumen.": "Resumen.",
+            "Un guion - normal y -- otro": "Un guion - normal y -- otro",
+            "━━━━━━━━": "",
+        }
+        for texto, esperado in casos.items():
+            with self.subTest(texto=texto):
+                self.assertEqual(self.limpiar(texto), esperado)
+
+    def test_fuera_de_youtube_no_se_corta(self):
+        texto = "Primera parte ━━━━━━━━ segunda parte"
+        self.assertEqual(self.limpiar(texto, "https://medio.es/n"), texto)
 
 
 if __name__ == "__main__":

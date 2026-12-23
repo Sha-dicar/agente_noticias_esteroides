@@ -419,8 +419,22 @@ def _esta_contenido(texto, otro):
     if texto == otro:
         return True
 
-    patron = r"(?<!\w)" + re.escape(texto) + r"(?!\w)"
-    return re.search(patron, otro) is not None
+    # Se busca a mano y no con una expresión regular: compilar una con el
+    # texto entero de un artículo costaba más que descargar todos los feeds.
+    inicio = otro.find(texto)
+    while inicio != -1:
+        fin = inicio + len(texto)
+        if not (inicio > 0 and _es_de_palabra(otro[inicio - 1])) and not (
+            fin < len(otro) and _es_de_palabra(otro[fin])
+        ):
+            return True
+        inicio = otro.find(texto, inicio + 1)
+    return False
+
+
+def _es_de_palabra(caracter):
+    """Lo mismo que \\w: letra, número o guion bajo."""
+    return caracter.isalnum() or caracter == "_"
 
 
 def _candidatos_descripcion(entrada, limpiar):

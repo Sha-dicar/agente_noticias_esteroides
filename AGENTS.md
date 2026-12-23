@@ -36,7 +36,8 @@ Bot personal de noticias en Python 3.12 (Windows, PowerShell) que manda boletine
 ## Estructura
 - `noticias.py`: programa principal (modo temas, modo radar, `--secciones`, `--web`).
 - `motor_secciones.py` + `secciones/`: boletín de secciones enchufables (`--secciones auto|todas|id1,id2`, `--listar-secciones`, `--solo-secciones`, `--momento`).
-- `web.py`: web estática del periódico (portada, hemeroteca, feed Atom, minijuego) para GitHub Pages.
+- `web.py`: web estática del periódico (portada, hemeroteca, feed Atom, minijuego) para GitHub Pages; `web_extras.py`: boletín, estadísticas y EPUB; `web_palabra.py`: juego diario de palabras.
+- `turnos.py`: decide en el workflow si toca enviar el boletín de mañana, tarde o noche. `portada_telegram.py`: primer mensaje, con el índice enlazado.
 - `fuentes.py`: descarga y normalización de feeds. `descripciones.py`, `filtros.py`, `presentacion.py`: limpieza, filtros y salida por terminal.
 - `resultados.py`, `baloncesto.py`, `tendencias.py`, `efemerides.py`, `porra.py`, `seguidos.py`: extras históricos (`--resultados`, `--tendencias`, `--efemeride`, `--porra`, etiqueta ⭐).
 - `formato_telegram.py`, `telegram_texto.py`, `telegram_envio.py`: mensajes y envío por Telegram (texto, fotos, encuestas y quiz).

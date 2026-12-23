@@ -22,6 +22,10 @@ LIMITE_CAPTION = telegram_texto.LIMITE_CAPTION
 # en varios mensajes de texto, para que el sufijo nunca rompa el límite.
 MARGEN_PAGINACION = 10
 
+# Una descripción más larga que esto se envía plegada: Telegram enseña tres
+# líneas y el resto se abre al tocarla. Así el canal se recorre mucho antes.
+LARGO_PLEGABLE = 200
+
 
 def _recortar_utf16(texto, limite_utf16):
     """Recorta texto plano respetando unidades UTF-16 y añade '…' si recorta."""
@@ -179,7 +183,10 @@ def _bloque_noticia(
         else:
             descripcion = descripcion_texto
         if descripcion:
-            lineas.append(html.escape(descripcion, quote=False))
+            escapada = html.escape(descripcion, quote=False)
+            if len(descripcion) > LARGO_PLEGABLE:
+                escapada = f"<blockquote expandable>{escapada}</blockquote>"
+            lineas.append(escapada)
 
     return "\n".join(lineas)
 

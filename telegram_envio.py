@@ -266,13 +266,8 @@ def _enviar_una_vez(url, contenido, token, timeout):
     return respuesta_json.get("result")
 
 
-def enviar_mensaje(texto, credenciales, timeout=15, silencioso=False):
-    """Envía un mensaje HTML y devuelve el resultado de Telegram.
-
-    Valida el texto visible en unidades UTF-16, que es como Telegram mide el
-    límite. Lanza ErrorTelegram ante cualquier fallo, sin incluir la URL ni el
-    token. Con `silencioso=True`, Telegram no hace sonar la notificación.
-    """
+def _comprobar_texto(texto):
+    """Lanza ErrorTelegram si el texto está vacío o pasa del límite."""
     if not isinstance(texto, str) or not texto:
         raise ErrorTelegram(
             "El mensaje debe tener entre 1 y 4096 unidades UTF-16 visibles."
@@ -288,13 +283,40 @@ def enviar_mensaje(texto, credenciales, timeout=15, silencioso=False):
             "El mensaje supera el límite de 4096 unidades UTF-16 visibles."
         )
 
+
+def enviar_mensaje(texto, credenciales, timeout=15, silencioso=False, botones=None):
+    """Envía un mensaje HTML y devuelve el resultado de Telegram.
+
+    Valida el texto visible en unidades UTF-16, que es como Telegram mide el
+    límite. Lanza ErrorTelegram ante cualquier fallo, sin incluir la URL ni el
+    token. Con `silencioso=True`, Telegram no hace sonar la notificación.
+    `botones` es un teclado de enlaces ("inline_keyboard") opcional.
+    """
+    _comprobar_texto(texto)
     datos = {
         "text": texto,
         "parse_mode": "HTML",
         "link_preview_options": {"is_disabled": True},
         "disable_notification": bool(silencioso),
     }
+    if botones:
+        datos["reply_markup"] = botones
     return _peticion("sendMessage", datos, credenciales, timeout)
+
+
+def editar_mensaje(message_id, texto, credenciales, timeout=15, botones=None):
+    """Cambia el texto de un mensaje ya enviado (Telegram no notifica nada)."""
+    _comprobar_texto(texto)
+    datos = {
+        "message_id": message_id,
+        "text": texto,
+        "parse_mode": "HTML",
+        "link_preview_options": {"is_disabled": True},
+    }
+    if botones:
+        # Sin repetir los botones, la edición los quitaría.
+        datos["reply_markup"] = botones
+    return _peticion("editMessageText", datos, credenciales, timeout)
 
 
 def enviar_foto(foto, caption, credenciales, timeout=15, silencioso=False):
@@ -394,9 +416,14 @@ def cerrar_encuesta(message_id, credenciales, timeout=15):
     return _peticion("stopPoll", {"message_id": message_id}, credenciales, timeout)
 
 
-def _resultado(mensaje, ok, error, metodo):
-    """Construye el resultado homogéneo de un mensaje."""
+def _resultado(mensaje, ok, error, metodo, enviado=None):
+    """Construye el resultado homogéneo de un mensaje.
+
+    `enviado` es lo que devolvió Telegram: de ahí sale el número del mensaje,
+    que sirve para enlazarlo desde la portada.
+    """
     return {
+        "message_id": enviado.get("message_id") if isinstance(enviado, dict) else None,
         "tipo": mensaje.get("tipo", "texto"),
         "categoria": mensaje.get("categoria"),
         "noticias": list(mensaje.get("noticias") or []),
@@ -451,14 +478,14 @@ def enviar_mensajes(mensajes, credenciales, pausa=1.1):
                 )
         elif tipo == "foto" and mensaje.get("imagen"):
             try:
-                enviar_foto(
+                enviado = enviar_foto(
                     mensaje.get("imagen"),
                     mensaje.get("caption") or "",
                     credenciales,
                     silencioso=silencioso,
                 )
                 resultado = _resultado(
-                    mensaje, True, None, "sendPhoto"
+                    mensaje, True, None, "sendPhoto", enviado
                 )
             except ErrorTelegram as error:
                 texto_error = (
@@ -476,13 +503,13 @@ def enviar_mensajes(mensajes, credenciales, pausa=1.1):
                     )
                 else:
                     try:
-                        enviar_mensaje(
+                        enviado = enviar_mensaje(
                             mensaje.get("texto") or "",
                             credenciales,
                             silencioso=silencioso,
                         )
                         resultado = _resultado(
-                            mensaje, True, None, "fallback_texto"
+                            mensaje, True, None, "fallback_texto", enviado
                         )
                     except ErrorTelegram as error_fallback:
                         resultado = _resultado(
@@ -503,14 +530,17 @@ def enviar_mensajes(mensajes, credenciales, pausa=1.1):
                     "sendPhoto",
                 )
         else:
+            # Los botones solo se pasan si los hay (la portada).
+            extra = {"botones": mensaje["botones"]} if mensaje.get("botones") else {}
             try:
-                enviar_mensaje(
+                enviado = enviar_mensaje(
                     mensaje.get("texto") or "",
                     credenciales,
                     silencioso=silencioso,
+                    **extra,
                 )
                 resultado = _resultado(
-                    mensaje, True, None, "sendMessage"
+                    mensaje, True, None, "sendMessage", enviado
                 )
             except ErrorTelegram as error:
                 resultado = _resultado(

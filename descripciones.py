@@ -57,6 +57,15 @@ def quitar_boilerplate(texto):
 # llevan enlaces o hablan de un cupón. Una URL es http://, https:// o www.
 RE_URL_EN_TEXTO = re.compile(r"(?i)\b(?:https?://|www\.)\S+")
 RE_CUPON = re.compile(r"(?i)\bcup[oó]n(?:es)?\b")
+# "━━━━━━━━": en YouTube separa el resumen del vídeo de los enlaces del canal.
+# Las rayas valen en cualquier sitio; los signos corrientes, solo si ocupan la
+# línea entera (en "el grito de p*****" los asteriscos son parte de la frase).
+RE_SEPARADOR = re.compile(
+    r"([─━═▬—])\1{4,}|^[ \t]*([_=*~•·-])\2{4,}[ \t]*$", re.MULTILINE
+)
+# Un resumen que comparte párrafo con un enlace: a partir de este largo, la
+# línea se salva aunque el resto del párrafo sea publicidad.
+MINIMO_LINEA_UTIL = 40
 
 
 def _es_enlace_de_youtube(enlace):
@@ -84,6 +93,24 @@ def quitar_publicidad_inicial_youtube(descripcion):
     ):
         primero_util += 1
     return "\n\n".join(parrafos[primero_util:]).strip()
+
+
+def resumen_del_video(descripcion):
+    """Primer trozo entre líneas separadoras que no es solo publicidad."""
+    # Se cambia cada separador por uno fijo: split() con una expresión que
+    # captura metería también el carácter repetido en la lista.
+    trozos = RE_SEPARADOR.sub("\0", descripcion).split("\0")
+    for trozo in trozos:
+        util = quitar_publicidad_inicial_youtube(trozo)
+        if not util and len(trozos) > 1:
+            util = "\n".join(
+                linea.strip() for linea in trozo.splitlines()
+                if len(linea.strip()) >= MINIMO_LINEA_UTIL
+                and not RE_URL_EN_TEXTO.search(linea) and not RE_CUPON.search(linea)
+            )
+        if util:
+            return util
+    return ""
 
 
 def _empieza_repitiendo(texto, inicio):
@@ -139,5 +166,5 @@ def limpiar_descripcion_noticia(titulo, descripcion, fuente, enlace=""):
     """
     descripcion = quitar_boilerplate(descripcion)
     if _es_enlace_de_youtube(enlace):
-        descripcion = quitar_publicidad_inicial_youtube(descripcion)
+        descripcion = resumen_del_video(descripcion)
     return quitar_titulo_repetido(titulo, descripcion, fuente)

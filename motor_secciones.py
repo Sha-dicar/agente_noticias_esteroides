@@ -10,6 +10,7 @@ import importlib
 import pkgutil
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 
 import secciones
@@ -28,6 +29,9 @@ LIMITE_BOLETIN = telegram_texto.LIMITE_AGRUPACION
 # Una sección suelta nunca debería pasar de aquí: si pasa, se recorta.
 LIMITE_SECCION = 3500
 LIMITE_CAPTION = telegram_texto.LIMITE_CAPTION
+# Las secciones pasan casi todo el tiempo esperando a una web: haciéndolas a la
+# vez, el boletín tarda lo que la más lenta y no la suma de todas.
+SECCIONES_A_LA_VEZ = 8
 
 
 def momento_de(ahora):
@@ -148,48 +152,59 @@ def _resultado_valido(resultado):
     return True
 
 
+def _ejecutar_una(modulo, ctx):
+    """Ejecuta una sección aislada. Devuelve (resultado o None, avisos)."""
+    avisos = []
+    contexto = dict(ctx)
+    # Las opciones vienen de config.json: si alguien escribe un texto o una
+    # lista en vez de un diccionario, se ignoran con un aviso en lugar de
+    # romper la ejecución.
+    opciones = (ctx.get("opciones_todas") or {}).get(modulo.ID) or {}
+    if not isinstance(opciones, dict):
+        avisos.append(f"{modulo.ID}: sus opciones en config.json no son un diccionario; se ignoran")
+        opciones = {}
+    contexto["opciones"] = dict(opciones)
+    inicio = time.monotonic()
+    try:
+        resultado = modulo.generar(contexto)
+    except Exception as error:
+        avisos.append(f"{modulo.ID}: error inesperado ({type(error).__name__}: {error})")
+        return None, avisos
+    segundos = time.monotonic() - inicio
+    if not _resultado_valido(resultado):
+        avisos.append(f"{modulo.ID}: devolvió un resultado con forma incorrecta")
+        return None, avisos
+    if resultado is None:
+        return None, avisos
+    avisos.extend(f"{modulo.ID}: {aviso}" for aviso in resultado.get("avisos") or [])
+    if not resultado.get("texto") and not resultado.get("encuestas"):
+        return None, avisos
+    return {
+        "id": modulo.ID,
+        "titulo": modulo.TITULO,
+        "texto": resultado.get("texto") or "",
+        "imagen": comun.url_segura(resultado.get("imagen")),
+        "encuestas": list(resultado.get("encuestas") or []),
+        "segundos": round(segundos, 2),
+    }, avisos
+
+
 def ejecutar(modulos, ctx):
-    """Ejecuta las secciones en orden. Devuelve (resultados, avisos).
+    """Ejecuta varias secciones a la vez. Devuelve (resultados, avisos).
 
     Cada resultado es {"id", "titulo", "texto", "imagen", "encuestas",
-    "segundos"}. Las secciones sin nada que contar no aparecen.
+    "segundos"} y salen en el orden de `modulos`, no en el que acaban. Las
+    secciones sin nada que contar no aparecen.
     """
     resultados = []
     avisos = []
-    for modulo in modulos:
-        contexto = dict(ctx)
-        # Las opciones vienen de config.json: si alguien escribe un texto o una
-        # lista en vez de un diccionario, se ignoran con un aviso en lugar de
-        # romper la ejecución.
-        opciones = (ctx.get("opciones_todas") or {}).get(modulo.ID) or {}
-        if not isinstance(opciones, dict):
-            avisos.append(f"{modulo.ID}: sus opciones en config.json no son un diccionario; se ignoran")
-            opciones = {}
-        contexto["opciones"] = dict(opciones)
-        inicio = time.monotonic()
-        try:
-            resultado = modulo.generar(contexto)
-        except Exception as error:
-            avisos.append(f"{modulo.ID}: error inesperado ({type(error).__name__}: {error})")
-            continue
-        segundos = time.monotonic() - inicio
-        if not _resultado_valido(resultado):
-            avisos.append(f"{modulo.ID}: devolvió un resultado con forma incorrecta")
-            continue
-        if resultado is None:
-            continue
-        for aviso in resultado.get("avisos") or []:
-            avisos.append(f"{modulo.ID}: {aviso}")
-        if not resultado.get("texto") and not resultado.get("encuestas"):
-            continue
-        resultados.append({
-            "id": modulo.ID,
-            "titulo": modulo.TITULO,
-            "texto": resultado.get("texto") or "",
-            "imagen": comun.url_segura(resultado.get("imagen")),
-            "encuestas": list(resultado.get("encuestas") or []),
-            "segundos": round(segundos, 2),
-        })
+    with ThreadPoolExecutor(max_workers=SECCIONES_A_LA_VEZ) as hilos:
+        for resultado, avisos_seccion in hilos.map(
+            lambda modulo: _ejecutar_una(modulo, ctx), modulos
+        ):
+            avisos.extend(avisos_seccion)
+            if resultado is not None:
+                resultados.append(resultado)
     return resultados, avisos
 
 

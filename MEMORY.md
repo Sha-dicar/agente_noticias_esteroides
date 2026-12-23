@@ -46,10 +46,26 @@ con datos raros y simulación real).
   CSP estricta con huellas sha256 (sin `unsafe-inline`), JSON escapado. Se
   publica en GitHub Pages desde el workflow (job `web`, no bloquea el envío).
   (**tests automáticos**, revisión en navegador local; Pages publicada, comprobada el 2026-12-23)
-- Workflow: en ejecuciones programadas `--secciones auto` con el momento sacado
-  del cron (07:17 mañana, 15:17 tarde, 23:17 noche); en manual se eligen
-  `secciones` y `momento`.
-- Suite: 1.920 tests el 2026-12-23 (`python -B -m unittest discover -q`).
+- **Turnos** (`turnos.py`, 2026-12-23): GitHub lanzaba el cron de las 15:17 a las
+  20:58, así que el workflow mira cada 20 min si queda un boletín por enviar
+  (mañana desde 07:15, tarde 15:15, noche 23:15 hasta las 04:00). El trabajo
+  `turno` lo reserva en `datos/turno.json` (rama `historial`) ANTES de enviar;
+  si no se entregó nada se libera (máximo 3 intentos) y si no se sabe cuánto se
+  entregó no se repite. (**tests automáticos** y simulación en bash con un
+  repositorio temporal; en GitHub **sin verificar**)
+- **Portada de Telegram** (`portada_telegram.py`, clave `portada` de
+  `config.json`): primer mensaje, el único que suena; índice por categorías y
+  botones a la web. Al terminar se edita para enlazar cada categoría. Las
+  descripciones de más de 200 caracteres van plegadas (`<blockquote expandable>`).
+  (**tests automáticos** y simulación; aspecto real **sin verificar**)
+- Secciones nuevas (2026-12-23): mercados, proximos_partidos, ia_tendencias,
+  clima_espacial y mas_jugados. El motor las ejecuta de 8 en 8 (de 29,5 s a 4,2 s).
+- Web (2026-12-23): noticias antes que el boletín, leídas, compartir, escuchar,
+  atajos de teclado, gráficas ajustadas a los días con datos y juego
+  "La palabra del día" (`web_palabra.py`, lista en `datos_estaticos/palabras.json`).
+- Workflow: en las programadas, `--secciones auto` con el momento que da el
+  turno; en manual se eligen `secciones` y `momento`.
+- Suite: 2.028 tests el 2026-12-23 (`python -B -m unittest discover -q`).
 - Auditoría del 2026-12-23 (tests `test_auditoria_*.py`, validada por otro
   agente): el quiz usa `correct_option_ids` (Bot API 9.6); un extra roto
   (resultados, tendencias, efeméride, secciones) no impide enviar las noticias;
@@ -124,7 +140,7 @@ typecheck.
 - **`seguidos.py`** — Valida la clave `seguidos` de `config.json`, normaliza (`normalizar`, también la usa `efemerides.py`), detecta menciones y marca el radar (`marcar_radar`, clave `seguido` en cada noticia que la presentación pinta con ⭐).
 - **`porra.py`** — Porra semanal v2 con 3 temáticas diferenciadas (`euroliga`, `premier`, `resto`): migración automática v1→v2, partidos de la semana (Euroliga + ESPN día a día sin rangos), cierre progresivo con caché local por `(liga, día)` y tolerancia a fallos transitorios de `stopPoll`, mini-resumen diario, balance semanal + acumulado por temática, apertura semanal y simulación. `telegram_envio.py` valida límites UTF-16 en `enviar_encuesta` (`sendPoll`) y `cerrar_encuesta` (`stopPoll`); `noticias.ejecutar_porra` lo orquesta todo.
 - **`cache_feeds.py`** — Caché HTTP condicional (`ETag` / `Last-Modified`, por defecto `datos/cache_feeds.json`, purga a 90 días, guardado atómico). `fuentes.descargar_feed_condicional` envía `If-None-Match`/`If-Modified-Since` y trata `HTTP 304 Not Modified` como sin cambios (0 bytes, 0 parseo XML, 0 errores). Solo cachea feeds directos activos que no dejaron noticias pendientes por tope de fuente o categoría (como `sorpresa`) ni están dormidos, para que las noticias restantes sigan rotando en las ejecuciones de tarde/noche. Se controla con `--cache-feeds` y `--sin-cache` (desactivada con `--sin-historial`; no escribe en `--no-guardar`/`--telegram-simular` ni si falla algún mensaje obligatorio de Telegram). En GitHub Actions se persiste en la rama `historial`.
-- **Pruebas** — 98 archivos `test_*.py` con mocks, sin red ni credenciales reales. `python -B -m unittest discover -q` con `.venv` terminó el 2026-12-23 con 1.920 tests y `OK`. `test_historial_independiente.py` y `test_validacion_independiente.py` los escribieron agentes distintos del autor del código (norma del usuario: antes de cada commit, pruebas nuevas de un agente distinto). Con el `python` global (sin feedparser) fallan los imports.
+- **Pruebas** — 108 archivos `test_*.py` con mocks, sin red ni credenciales reales. `python -B -m unittest discover -q` con `.venv` terminó el 2026-12-23 con 2.028 tests y `OK`. `test_historial_independiente.py` y `test_validacion_independiente.py` los escribieron agentes distintos del autor del código (norma del usuario: antes de cada commit, pruebas nuevas de un agente distinto). Con el `python` global (sin feedparser) fallan los imports.
 - **`docs/decisiones.md`** — Registro de decisiones y notas fechadas.
 - **`datos/`** — Carpeta local ignorada por Git; contiene `historial/` (un archivo por mes), que se crea o actualiza solo al guardar.
 
@@ -265,7 +281,7 @@ por el usuario; aspecto visual de las fotos en el móvil sin confirmar.
 ## 8. GitHub Actions
 - Workflow en `.github/workflows/radar.yml`, en producción en GitHub desde el 2026-11-20.
 - Configuración general de GitHub Actions comprobada localmente: permisos `contents: write`, concurrencia `radar-noticias` sin cancelar, `checkout@v7`, `setup-python@v7`, Python 3.12 con caché de pip y tests previos.
-- Horarios: 07:17, 15:17 y 23:17 (Europe/Madrid). GitHub puede retrasarlos.
+- Horarios: un cron cada 20 minutos y `turnos.py` (ver sección 0). Donde más abajo se cite `EVENTO_CRON`, ahora decide `TURNO`.
 - Manual: por defecto `simulacion` e `historial=no`; `produccion` e historial se eligen a mano. Programado: con `RADAR_PRODUCCION_ACTIVA=true` produce con `historial=si`; si no, queda desactivado. Los límites del workflow están en `RADAR_LIMITES` (`--max-categoria 10 --dias 2`). Sin `--imagenes`: cada noticia con imagen válida va como foto individual y solo las que no tienen imagen van agrupadas en texto (en la simulación del 2026-11-20, 32 fotos en una ejecución). Antes se usaba `--imagenes 2`, que dejaba casi todo en texto. Resultados de fútbol: la ejecución programada de las 07:17 añade `--resultados` (se reconoce por `github.event.schedule`, que llega al script como `EVENTO_CRON`); las de 15:17 y 23:17 no. En las manuales hay un input `resultados` (por defecto `no`). El argumento llega a los comandos como `$RADAR_RESULTADOS`, vacío cuando no toca (comprobado con tests estáticos; que `github.event.schedule` traiga exactamente `17 7 * * *` con `timezone` **sin verificar en GitHub**). Tendencias (2026-12-02): igual, pero solo en la ejecución programada de las 23:17 (`17 23 * * *`), con input manual `tendencias` (por defecto `no`) y argumento `$RADAR_TENDENCIAS` (tests estáticos; **sin verificar en GitHub**). Efeméride y porra (2026-12-02): solo en la de las 07:17, con inputs manuales `efemeride` y `porra` (por defecto `no`) y argumentos `$RADAR_EFEMERIDE` y `$RADAR_PORRA`. La porra solo se pasa en producción con historial: el comando añade `--porra-archivo "$GITHUB_WORKSPACE/historial-repo/datos/porra.json"` y el paso "Guardar historial en la rama" añade también `datos/porra.json` si existe; sin historial no se abren encuestas que luego no se podrían cerrar (tests estáticos; **sin verificar en GitHub**).
 - Los valores externos (`inputs.modo`, `inputs.historial`, `vars.RADAR_PRODUCCION_ACTIVA`) llegan al paso "Determinar modo" por `env:` y se usan como `"$VARIABLE"`, sin insertarse en el script de bash (comprobado solo con tests estáticos; sin verificar en GitHub).
 - Producción con `historial=si`: descarga (`fetch-depth: 1`) y valida la rama `historial` (la carpeta `datos/historial/` o el `datos/historial.json` antiguo, y `datos/porra.json` si existe; una línea ilegible es un aviso, un mes sin ninguna línea buena detiene el envío), envía por Telegram (capturando `stdout` en `$RUNNER_TEMP/radar.log` para resumir mensajes enviados, detalle de mensajes fallidos, fuentes con error, dormidas y avisos en `GITHUB_STEP_SUMMARY`) y sube el historial con commit y push sin force push. `Determinar modo` imprime y publica también `EVENTO_CRON` (`cron`). Sin historial: ejecuta `--sin-historial --no-guardar` y no descarga ni guarda. Si falla el guardado o el push, falla la ejecución. Si el radar falla tras entregar, se intenta guardar y después se marca el fallo. Sin noticias nuevas no se reescribe. Confirmado por ejecución real del usuario (2026-12-11, `17 23 * * *`): `github.event.schedule` coincide con el cron y activa `tendencias=si`, y el historial se persiste con commit en la rama `historial`. Las 4 fuentes alojadas en `*.substack.com` (`datos`) reciben `HTTP 403` desde los runners de GitHub Actions aunque responden bien en local.

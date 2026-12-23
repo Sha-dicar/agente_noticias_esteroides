@@ -7,6 +7,7 @@ web.generar_sitio llama a generar_extras() y escribe lo que devuelve:
     semana.epub           libro electrónico con las noticias de los últimos 7 días
     manifest.webmanifest  datos para "instalar" la web en el móvil (PWA ligera)
     icono.svg             icono propio de la web (un periódico dibujado en SVG)
+    palabra.html          juego diario de palabras (web_palabra.py)
 
 Se separa de web.py solo para que ninguno de los dos archivos sea enorme.
 Reutiliza las protecciones de web.py: todo el texto pasa por web.esc, los
@@ -32,6 +33,7 @@ from datetime import timedelta, timezone
 # web.py importa este módulo dentro de generar_sitio (no al principio), así
 # que este "import web" no forma un círculo al cargar los módulos.
 import web
+import web_palabra
 
 
 # --- Constantes -------------------------------------------------------------
@@ -175,7 +177,11 @@ def svg_noticias_por_dia(dias, cuentas):
     base = arriba + zona_alto
     paso = zona_ancho / max(1, len(dias))
     total = sum(cuentas)
-    media = total / max(1, len(dias))
+    # Media desde el primer día con noticias, igual que la cifra del resumen:
+    # los días en blanco de antes de estrenar el historial no cuentan.
+    primero = next((i for i, n in enumerate(cuentas) if n), 0)
+    media = total / max(1, len(cuentas) - primero)
+    cada = max(1, round(len(dias) / 6))
 
     def y_de(valor):
         return base - zona_alto * valor / escala
@@ -200,13 +206,13 @@ def svg_noticias_por_dia(dias, cuentas):
                 f'width="{_c(paso * 0.76)}" height="{_c(base - y)}">'
                 f"<title>{web.esc(texto)}</title></rect>"
             )
-        # Etiquetas del eje X: cada 15 días y "hoy" al final.
+        # Etiquetas del eje X (como mucho seis o siete) y "hoy" al final.
         # "hoy" se alinea por la derecha con el borde de la gráfica: centrado
         # en la última barra se salía del SVG con la letra grande del móvil.
         if posicion == len(dias) - 1:
             partes.append(f'<text x="{ancho - derecha}" y="{alto - 10}" '
                           'text-anchor="end">hoy</text>')
-        elif posicion % 15 == 0:
+        elif posicion % cada == 0 and len(dias) - 1 - posicion >= cada / 2:
             partes.append(f'<text x="{_c(x + paso / 2)}" y="{alto - 10}" '
                           f'text-anchor="middle">{dia.day}/{dia.month}</text>')
     if total:
@@ -306,11 +312,18 @@ def html_estadisticas(entradas, titulos, ahora_local, zona):
     """
     titulo_pagina = "Estadísticas · " + web.NOMBRE_PERIODICO
     hoy = ahora_local.date()
-    primer_dia = hoy - timedelta(days=DIAS_ESTADISTICAS - 1)
+    # Cada entrada con su hora local (la que verá quien lea la página).
+    for entrada in entradas:
+        entrada["local"] = hora_local(entrada["visto"], zona)
+    # Los días que se dibujan: desde el primero con datos, hasta 90.
+    primer_dato = min((e["local"].date() for e in entradas), default=hoy)
+    dias = (web.dias_de_grafica(primer_dato, hoy, DIAS_ESTADISTICAS) if entradas
+            else [hoy - timedelta(days=i) for i in range(DIAS_ESTADISTICAS - 1, -1, -1)])
+    primer_dia = dias[0]
     partes = [
         '<section class="cabecera">',
         "<h1>Estadísticas</h1>",
-        f'<p class="fecha">El radar en los últimos {DIAS_ESTADISTICAS} días '
+        f'<p class="fecha">El radar en los últimos {len(dias)} días '
         f"(del {primer_dia.day} de {web.MESES[primer_dia.month - 1]} "
         f"al {web.fecha_larga(hoy)})</p>",
         "</section>",
@@ -320,12 +333,7 @@ def html_estadisticas(entradas, titulos, ahora_local, zona):
                       f"de los últimos {DIAS_ESTADISTICAS} días.</p>")
         return web.pagina(titulo_pagina, "estadisticas.html", "\n".join(partes))
 
-    # Cada entrada con su hora local (la que verá quien lea la página).
-    for entrada in entradas:
-        entrada["local"] = hora_local(entrada["visto"], zona)
-
     # 1) Noticias por día.
-    dias = [hoy - timedelta(days=i) for i in range(DIAS_ESTADISTICAS - 1, -1, -1)]
     por_dia = Counter(e["local"].date() for e in entradas)
     cuentas = [por_dia.get(dia, 0) for dia in dias]
 
@@ -347,13 +355,12 @@ def html_estadisticas(entradas, titulos, ahora_local, zona):
     # Resumen en cifras. La media se calcula desde el primer día con datos
     # (si el historial tiene 20 días, dividir entre 90 engañaría).
     total = len(entradas)
-    primer_dato = min(e["local"].date() for e in entradas)
     dias_con_datos = max(1, min(DIAS_ESTADISTICAS, (hoy - primer_dato).days + 1))
     dia_record = max(por_dia, key=lambda d: (por_dia[d], d))
     total_categorias = sum(categorias.values())
     partes.append('<div class="resumen">')
     for cifra, texto in (
-        (total, f"noticias en {DIAS_ESTADISTICAS} días"),
+        (total, f"noticias en {len(dias)} días"),
         (numero_es(total / dias_con_datos), "de media al día"),
         (por_dia[dia_record], f"el {dia_record.day}/{dia_record.month}, el día con más"),
         (len(fuentes), "fuentes distintas"),
@@ -366,7 +373,7 @@ def html_estadisticas(entradas, titulos, ahora_local, zona):
                   '<h2 id="t-dias">📈 Noticias por día</h2>')
     partes.append(svg_noticias_por_dia(dias, cuentas))
     partes.append(tabla_datos(
-        f"Noticias por día de los últimos {DIAS_ESTADISTICAS} días",
+        f"Noticias por día de los últimos {len(dias)} días",
         ["Día", "#Noticias"],
         [(f"{web.DIAS_SEMANA[d.weekday()]} {d.day}/{d.month}/{d.year}", n)
          for d, n in zip(reversed(dias), reversed(cuentas))],
@@ -716,6 +723,10 @@ def generar_manifest():
         "display": "standalone",
         "background_color": COLOR_FONDO,
         "theme_color": COLOR_TEMA,
+        # Accesos directos al mantener pulsado el icono de la web instalada.
+        "shortcuts": [{"name": nombre, "url": archivo} for nombre, archivo in (
+            ("Boletín", "boletin.html"), ("Hemeroteca", "archivo.html"),
+            ("La palabra del día", "palabra.html"))],
         "icons": [{"src": "icono.svg", "sizes": "any", "type": "image/svg+xml",
                    "purpose": "any"}],
     }
@@ -744,4 +755,9 @@ def generar_extras(registro, secciones, titulos, ahora_local, zona):
         "semana.epub": generar_epub(entradas, titulos, ahora_local, zona),
         "manifest.webmanifest": generar_manifest(),
         "icono.svg": ICONO_SVG,
+        "palabra.html": web.pagina(
+            "La palabra del día · " + web.NOMBRE_PERIODICO, "juego.html",
+            web_palabra.cuerpo(web.json_para_script(web_palabra.cargar_palabras()))
+            .replace("</section>\n", "</section>\n" + web.pestanas_juegos("palabra.html"), 1),
+            f"<script>{web_palabra.JS_PALABRA}</script>"),
     }

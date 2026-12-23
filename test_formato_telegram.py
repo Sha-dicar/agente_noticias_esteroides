@@ -259,7 +259,8 @@ class TestCaptions(unittest.TestCase):
             telegram_texto.longitud_visible_html(texto),
             telegram_texto.LIMITE_TEXTO,
         )
-        self.assertTrue(texto.endswith("…"))
+        # Recortado con puntos suspensivos, dentro del texto plegable.
+        self.assertTrue(texto.endswith("…</blockquote>"))
 
     def test_titulo_gigantesco_con_emojis_se_recorta_sin_romper_utf16(self):
         noticias = [
@@ -407,7 +408,8 @@ class TestTextoYHtml(unittest.TestCase):
             telegram_texto.longitud_visible_html(texto),
             telegram_texto.LIMITE_TEXTO,
         )
-        self.assertTrue(texto.endswith("…"))
+        # Recortado con puntos suspensivos, dentro del texto plegable.
+        self.assertTrue(texto.endswith("…</blockquote>"))
 
     def test_paginacion_con_noticia_larga_no_supera_el_limite(self):
         noticias = [

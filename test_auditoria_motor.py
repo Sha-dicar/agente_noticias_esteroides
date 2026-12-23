@@ -5,6 +5,7 @@ import io
 import json
 import os
 import tempfile
+import threading
 import types
 import unittest
 from contextlib import redirect_stdout
@@ -62,6 +63,26 @@ class TestAislamiento(unittest.TestCase):
             modulo.generar = generar
         motor_secciones.ejecutar(modulos, motor_secciones.crear_contexto())
         self.assertEqual(vistos, [False, False])
+
+
+class TestALaVez(unittest.TestCase):
+    def test_salen_en_su_orden_aunque_la_primera_sea_la_mas_lenta(self):
+        # La primera espera a que la última haya empezado: si no fueran a la
+        # vez, se agotaría la espera y devolvería None.
+        empezada = threading.Event()
+
+        def lenta(ctx):
+            return {"texto": "lenta"} if empezada.wait(5) else None
+
+        def rapida(ctx):
+            empezada.set()
+            return {"texto": "rápida", "avisos": ["uno"]}
+
+        modulos = [types.SimpleNamespace(ID=i, TITULO=i, generar=g)
+                   for i, g in (("a", lenta), ("b", rapida))]
+        resultados, avisos = motor_secciones.ejecutar(modulos, {})
+        self.assertEqual([r["texto"] for r in resultados], ["lenta", "rápida"])
+        self.assertEqual(avisos, ["b: uno"])
 
 
 class TestMensajes(unittest.TestCase):

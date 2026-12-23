@@ -2,12 +2,10 @@ name: Radar de noticias
 
 on:
   schedule:
-    - cron: '17 7 * * *'
-      timezone: 'Europe/Madrid'
-    - cron: '17 15 * * *'
-      timezone: 'Europe/Madrid'
-    - cron: '17 23 * * *'
-      timezone: 'Europe/Madrid'
+    # GitHub retrasa o descarta ejecuciones programadas, a veces durante horas.
+    # Por eso se intenta cada 20 minutos y el trabajo "turno" decide si toca
+    # enviar (07:15, 15:15 y 23:15, ver turnos.py). El resto acaba en segundos.
+    - cron: '7,27,47 * * * *'
   workflow_dispatch:
     inputs:
       modo:
@@ -86,7 +84,53 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # ¿Toca boletín? Si toca, reserva el turno en la rama historial antes de
+  # enviar nada: así dos ejecuciones nunca mandan el mismo.
+  turno:
+    if: github.event_name == 'schedule' && vars.RADAR_PRODUCCION_ACTIVA == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      momento: ${{ steps.turno.outputs.momento }}
+    env:
+      TZ: Europe/Madrid
+    steps:
+      - name: Checkout de turnos.py
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: turnos.py
+          sparse-checkout-cone-mode: false
+
+      - name: Checkout del estado de los turnos
+        uses: actions/checkout@v7
+        with:
+          ref: historial
+          path: historial-repo
+          fetch-depth: 1
+          persist-credentials: true
+
+      - name: Decidir y reservar el turno
+        id: turno
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 turnos.py reservar historial-repo/datos/turno.json
+          cd historial-repo
+          git add -f datos/turno.json 2>/dev/null || true
+          if git diff --cached --quiet; then
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -m "Reservar turno $(date -u +%Y-%m-%dT%H:%M:%SZ) [skip ci]"
+          # Si no se puede subir la reserva, el paso falla y no se envía nada.
+          git push origin HEAD:historial
+
   radar:
+    needs: turno
+    # Las manuales siempre; las programadas, solo si han reservado un turno (y
+    # la reserva se ha subido: si no, el trabajo "turno" acaba en error).
+    if: ${{ !cancelled() && (github.event_name != 'schedule' || (needs.turno.result == 'success' && needs.turno.outputs.momento != '')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
@@ -114,6 +158,8 @@ jobs:
           INPUT_PORRA: ${{ inputs.porra }}
           INPUT_SECCIONES: ${{ inputs.secciones }}
           INPUT_MOMENTO: ${{ inputs.momento }}
+          # Turno reservado: manana, tarde o noche (vacío en las manuales).
+          TURNO: ${{ needs.turno.outputs.momento }}
           # Expresión cron de la ejecución programada (vacía en las manuales).
           EVENTO_CRON: ${{ github.event.schedule }}
         run: |
@@ -127,34 +173,28 @@ jobs:
             fi
             # Los resultados de ayer solo van en la ejecución de la mañana.
             resultados=no
-            if [ "$EVENTO_CRON" = "17 7 * * *" ]; then
+            if [ "$TURNO" = "manana" ]; then
               resultados=si
             fi
             # Las tendencias solo van en la de la noche: resumen del día.
             tendencias=no
-            if [ "$EVENTO_CRON" = "17 23 * * *" ]; then
+            if [ "$TURNO" = "noche" ]; then
               tendencias=si
             fi
             # La efeméride, una vez al día, en la de la mañana.
             efemeride=no
-            if [ "$EVENTO_CRON" = "17 7 * * *" ]; then
+            if [ "$TURNO" = "manana" ]; then
               efemeride=si
             fi
             # La porra también por la mañana: antes de los partidos del día.
             porra=no
-            if [ "$EVENTO_CRON" = "17 7 * * *" ]; then
+            if [ "$TURNO" = "manana" ]; then
               porra=si
             fi
-            # Secciones del boletín: las que tocan en cada momento. El momento
-            # sale del cron y no de la hora, porque GitHub puede retrasar la
-            # ejecución de las 23:17 hasta pasada la medianoche.
+            # Secciones del boletín: las del turno, no las de la hora, porque
+            # el de la noche puede salir pasada la medianoche.
             secciones=auto
-            case "$EVENTO_CRON" in
-              "17 7 * * *") momento=manana ;;
-              "17 15 * * *") momento=tarde ;;
-              "17 23 * * *") momento=noche ;;
-              *) momento=auto ;;
-            esac
+            momento="$TURNO"
           else
             modo="$INPUT_MODO"
             historial="$INPUT_HISTORIAL"
@@ -197,6 +237,16 @@ jobs:
         if: steps.modo.outputs.modo != 'desactivado'
         uses: actions/checkout@v7
 
+      # Antes de las pruebas, para poder liberar el turno si algo falla.
+      - name: Checkout de la rama historial
+        if: steps.modo.outputs.modo == 'produccion' && steps.modo.outputs.historial == 'si'
+        uses: actions/checkout@v7
+        with:
+          ref: historial
+          path: historial-repo
+          fetch-depth: 1
+          persist-credentials: true
+
       - name: Configurar Python
         if: steps.modo.outputs.modo != 'desactivado'
         uses: actions/setup-python@v7
@@ -214,15 +264,6 @@ jobs:
         if: steps.modo.outputs.modo != 'desactivado'
         shell: bash
         run: python -m unittest discover -v
-
-      - name: Checkout de la rama historial
-        if: steps.modo.outputs.modo == 'produccion' && steps.modo.outputs.historial == 'si'
-        uses: actions/checkout@v7
-        with:
-          ref: historial
-          path: historial-repo
-          fetch-depth: 1
-          persist-credentials: true
 
       - name: Validar historial
         if: steps.modo.outputs.modo == 'produccion' && steps.modo.outputs.historial == 'si'
@@ -352,6 +393,13 @@ jobs:
         with:
           path: publico
 
+      - name: Cerrar el turno
+        # También si algo falló antes: sin mensajes enviados queda "fallido" y
+        # la siguiente ejecución lo reintenta (hasta 3 veces).
+        if: always() && github.event_name == 'schedule' && hashFiles('historial-repo/datos/turno.json') != ''
+        shell: bash
+        run: python3 turnos.py cerrar historial-repo/datos/turno.json "$RUNNER_TEMP/radar.log"
+
       - name: Guardar historial en la rama
         id: guardar
         if: steps.modo.outputs.modo == 'produccion' && steps.modo.outputs.historial == 'si' && steps.radar.outcome == 'success'
@@ -372,6 +420,11 @@ jobs:
           # Caché HTTP condicional (ETag / Last-Modified) de los feeds, si existe.
           if [ -f datos/cache_feeds.json ]; then
             git add -f datos/cache_feeds.json
+          fi
+
+          # Turno del boletín (turnos.py), solo en las programadas.
+          if [ -f datos/turno.json ]; then
+            git add -f datos/turno.json
           fi
 
           if git diff --cached --quiet; then
@@ -396,6 +449,18 @@ jobs:
 
           echo "persistido=si" >> "$GITHUB_OUTPUT"
           echo "Historial persistido en la rama historial."
+
+      - name: Liberar el turno si no se llegó a enviar
+        if: always() && github.event_name == 'schedule' && steps.radar.outcome != 'success' && hashFiles('historial-repo/datos/turno.json') != ''
+        shell: bash
+        working-directory: historial-repo
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f datos/turno.json
+          git diff --cached --quiet || git commit -q -m "Liberar turno [skip ci]"
+          git push origin HEAD:historial
 
       - name: Resumen
         if: always()
@@ -477,7 +542,9 @@ jobs:
   # Pages una vez en el repositorio: Settings → Pages → Source: GitHub Actions.
   web:
     needs: radar
-    if: needs.radar.outputs.web == 'si'
+    # Con !cancelled() para que en las manuales no se omita: ahí el trabajo
+    # "turno" no se ejecuta y GitHub saltaría también los que vienen detrás.
+    if: ${{ !cancelled() && needs.radar.result == 'success' && needs.radar.outputs.web == 'si' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     continue-on-error: true

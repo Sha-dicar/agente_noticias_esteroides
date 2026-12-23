@@ -64,8 +64,9 @@ python noticias.py --telegram-simular --sin-historial --no-guardar --secciones t
 
 ## GitHub Actions
 
-El workflow `.github/workflows/radar.yml` ejecuta el radar a las 07:17, 15:17 y
-23:17 (Europe/Madrid). GitHub puede retrasar la ejecución unos minutos. En
+El workflow `.github/workflows/radar.yml` comprueba cada 20 minutos si toca
+enviar: boletín de mañana desde las 07:15, de tarde desde las 15:15 y de noche
+desde las 23:15 (Europe/Madrid), una sola vez cada uno (`turnos.py`). En
 repositorios públicos, GitHub puede desactivar los workflows programados tras 60
 días sin actividad en el repositorio.
 
@@ -129,4 +130,4 @@ días sin actividad en el repositorio.
 
 ## Estado
 
-Versión con esteroides recién montada: secciones y web probadas con tests y simulación; envío real y GitHub Pages pendientes de la primera ejecución en el repositorio nuevo. Base heredada: en producción con GitHub Actions 3 veces al día (07:17, 15:17 y 23:17 Europe/Madrid), con entrega a Telegram, persistencia en la rama `historial`, concurrencia controlada por host, extras diarios (`--resultados`, `--tendencias`, `--efemeride`) y porra semanal en 3 temáticas (`--porra`). Suite unitaria con mocks en `test_*.py`.
+Versión con esteroides en producción: envíos y GitHub Pages funcionando desde el 2026-12-22. Base heredada: en producción con GitHub Actions 3 veces al día (desde las 07:15, 15:15 y 23:15 Europe/Madrid), con entrega a Telegram, persistencia en la rama `historial`, concurrencia controlada por host, extras diarios (`--resultados`, `--tendencias`, `--efemeride`) y porra semanal en 3 temáticas (`--porra`). Suite unitaria con mocks en `test_*.py`.

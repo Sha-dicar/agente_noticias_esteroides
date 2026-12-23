@@ -16,7 +16,7 @@ from html.parser import HTMLParser
 
 import web
 import web_extras
-from test_web import AHORA, PAGINAS, radar_de_prueba, validar_html
+from test_web import AHORA, ARCHIVOS, PAGINAS, radar_de_prueba, validar_html
 
 
 SVG = "{http://www.w3.org/2000/svg}"
@@ -124,7 +124,8 @@ class TestEstadisticas(Base):
     def test_cifras_del_resumen_y_top_fuentes(self):
         self.generar(None, registro=historial_sintetico())
         pagina = self.leer("estadisticas.html")
-        self.assertIn("<b>400</b><span>noticias en 90 días</span>", pagina)
+        # Los datos empiezan hace 60 días (61 con hoy): no se presume de 90.
+        self.assertIn("<b>400</b><span>noticias en 61 días</span>", pagina)
         self.assertIn("<b>14</b><span>fuentes distintas</span>", pagina)
         self.assertIn("Las 10 fuentes con más noticias", pagina)
         fuentes = re.search(r'id="svg-fuentes".*?</svg>', pagina, re.S).group(0)
@@ -143,7 +144,7 @@ class TestEstadisticas(Base):
     def test_historial_vacio_o_none(self):
         for registro in (None, {}, {"noticias": []}, {"noticias": None}, []):
             rutas = self.generar(None, registro=registro)
-            self.assertEqual(len(rutas), 10)
+            self.assertEqual(len(rutas), len(ARCHIVOS))
             pagina = self.leer("estadisticas.html")
             self.assertIn("historial está vacío", pagina)
             self.assertNotIn("<svg", pagina)
@@ -215,7 +216,7 @@ class TestEstadisticas(Base):
                                  entrada("De hace una hora", AHORA - timedelta(hours=1))]}
         self.generar(None, registro=registro)
         pagina = self.leer("estadisticas.html")
-        self.assertIn("<b>1</b><span>noticias en 90 días</span>", pagina)
+        self.assertIn("<b>1</b><span>noticias en 7 días</span>", pagina)
         self.assertIn("el 21/12, el día con más", pagina)
         with self.epub() as libro:
             capitulos = [n for n in libro.namelist() if "/dia-" in n]
@@ -231,7 +232,7 @@ class TestEstadisticas(Base):
         inicio = time.perf_counter()
         rutas = self.generar(radar_de_prueba(), registro={"noticias": noticias})
         segundos = time.perf_counter() - inicio
-        self.assertEqual(len(rutas), 10)
+        self.assertEqual(len(rutas), len(ARCHIVOS))
         # En el equipo de desarrollo tarda menos de un segundo; el margen es
         # amplio para que no falle en una máquina lenta (GitHub Actions).
         self.assertLess(segundos, 15)
@@ -500,7 +501,7 @@ class TestFechasRaras(Base):
         for ahora in (AHORA, AHORA.replace(tzinfo=None), None,
                       datetime(2026, 3, 29, 2, 30, tzinfo=timezone.utc)):
             rutas = web.generar_sitio(self.carpeta, None, None, registro, ahora)
-            self.assertEqual(len(rutas), 10)
+            self.assertEqual(len(rutas), len(ARCHIVOS))
         self.generar(None, registro=registro)
         pagina = self.leer("estadisticas.html")
         self.assertIn("Sin zona", pagina + self.leer("archivo.html"))

@@ -107,6 +107,8 @@ def _articulo_wiki(titulo, visitas):
             "content_urls": {"desktop": {"page": "https://es.wikipedia.org/wiki/X"}}}
 
 
+MESES_JPL = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
 # (trozo de la URL, respuesta). Se usa la primera cuyo trozo está en la URL.
 RESPUESTAS = {
     "agenda_hoy": [("scoreboard", {"events": [_partido_espn(5, "Real Madrid", "Getafe"),
@@ -196,6 +198,28 @@ RESPUESTAS = {
          "formats": {"text/html": "https://www.gutenberg.org/2000.html",
                      "image/jpeg": "https://www.gutenberg.org/2000.jpg"}}]})],
     "luz": [("ree.es", _luz(HOY))],
+    "clima_espacial": [
+        ("jpl.nasa", {"fields": ["des", "cd", "dist", "h", "fullname"], "data": [
+            ["2026 YO1", (AHORA_UTC + timedelta(hours=9)).strftime("%Y-") + MESES_JPL[
+                (AHORA_UTC + timedelta(hours=9)).month - 1]
+             + (AHORA_UTC + timedelta(hours=9)).strftime("-%d %H:%M"), "0.001", "28.1", "(2026 YO1)"]]}),
+        ("noaa", [{"time_tag": (AHORA_UTC + timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M:%S"), "kp": 7.0}])],
+    "ia_tendencias": [
+        ("models", [{"id": "org/Modelo-30B", "likes": 2516, "downloads": 34632, "pipeline_tag": "text-generation"}]),
+        ("daily_papers", [{"paper": {"id": "2612.1", "title": "Un artículo", "upvotes": 9}}])],
+    "mas_jugados": [
+        ("GetMostPlayedGames", {"response": {"ranks": [
+            {"rank": 1, "appid": 730, "last_week_rank": 2, "peak_in_game": 1211235}]}}),
+        ("appdetails", {"730": {"success": True, "data": {"name": "Counter-Strike 2"}}})],
+    "mercados": [("finance.yahoo", {"chart": {"result": [{
+        "meta": {"currency": "EUR", "gmtoffset": 3600},
+        "timestamp": [int(AHORA_UTC.timestamp()) - 86400 * d for d in (1, 0)],
+        "indicators": {"quote": [{"close": [100.0, 101.5]}]}}]}})],
+    "proximos_partidos": [("schedule", {"events": [{
+        "date": iso(48), "timeValid": True, "league": {"name": "Spanish LALIGA"},
+        "competitions": [{"date": iso(48), "competitors": [
+            {"homeAway": "home", "team": {"id": "86", "displayName": "Real Madrid"}},
+            {"homeAway": "away", "team": {"id": "9", "displayName": "Getafe"}}]}]}]})],
     "nacimientos": [("births", {"births": [
         {"text": "Fulana, actriz española.", "year": 1962, "pages": [{
             "title": "Fulana", "titles": {"normalized": "Fulana"}, "description": "actriz española",

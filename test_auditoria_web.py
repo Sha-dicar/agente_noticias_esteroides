@@ -24,7 +24,7 @@ import web_extras
 AHORA = datetime(2026, 12, 21, 8, 30, tzinfo=timezone.utc)
 CARPETA_PROYECTO = os.path.dirname(os.path.abspath(__file__))
 PAGINAS = ("index.html", "archivo.html", "juego.html", "boletin.html",
-           "estadisticas.html")
+           "estadisticas.html", "palabra.html")
 ATOM = "{http://www.w3.org/2005/Atom}"
 XHTML = "{http://www.w3.org/1999/xhtml}"
 OPF = "{http://www.idpf.org/2007/opf}"
@@ -191,7 +191,7 @@ class TestPortada(Base):
 
     def test_una_noticia_en_singular(self):
         self.generar(radar(noticia(1)))
-        self.assertIn("1 noticia ", self.leer("index.html"))
+        self.assertRegex(self.leer("index.html"), "· 1 noticia[ <]")
 
     def test_titular_con_signos_de_comparacion_no_pierde_texto(self):
         # "< 10" no es una etiqueta HTML (a "<" le sigue un espacio): no se

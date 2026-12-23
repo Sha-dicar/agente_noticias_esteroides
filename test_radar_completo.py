@@ -459,6 +459,30 @@ class TestFuentesQueFallan(unittest.TestCase):
 
 
 class TestConcurrenciaPorHost(unittest.TestCase):
+    def test_google_news_empieza_antes_aunque_vaya_el_ultimo(self):
+        # Sus pausas marcan lo que tarda el radar: si espera a tener hilo
+        # libre, todo termina más tarde.
+        categorias = {
+            "uno": categoria("Uno", *(
+                fuente(f"F{i}", url=f"https://f{i}.example.com/feed") for i in range(4)
+            )),
+            "dos": categoria("Dos", fuente("G", url="https://g.example.com/feed"),
+                             temas=["Python"]),
+        }
+        hosts = []
+
+        def lote(host, *resto, **extra):
+            hosts.append(host)
+            return original(host, *resto, **extra)
+
+        original = noticias._procesar_lote_host
+        with mock.patch("noticias.fuentes.descargar_feed", return_value=feed()), \
+             mock.patch("noticias._procesar_lote_host", lote), \
+             mock.patch("noticias.time.sleep"):
+            noticias.construir_radar(categorias, 7, 3, 2, None)
+        self.assertEqual(hosts[0], noticias.HOST_GOOGLE_NEWS)
+        self.assertEqual(len(hosts), 6)
+
     def test_hosts_distintos_no_esperan_pausa_entre_si(self):
         categorias = {
             "uno": categoria(

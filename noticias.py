@@ -16,6 +16,7 @@ import formato_telegram
 import fuentes
 import historial
 import motor_secciones
+import portada_telegram
 import porra
 import resultados as resultados_futbol
 import seguidos
@@ -606,6 +607,29 @@ def anadir_mensajes_secciones(mensajes, nuevos):
     return mensajes
 
 
+def enlazar_portada(mensajes, resultados, radar, credenciales, momento, dia):
+    """Edita la portada ya enviada para que su índice lleve a cada categoría.
+
+    Es un adorno: si algo falla, la portada se queda sin enlaces y ya está.
+    """
+    portada, enviada = mensajes[0], resultados[0]
+    enlaces = portada_telegram.enlaces_a_mensajes(
+        credenciales.get("TELEGRAM_CHAT_ID"), resultados
+    )
+    if not enviada.get("message_id") or not enlaces:
+        return
+    try:
+        telegram_envio.editar_mensaje(
+            enviada["message_id"],
+            portada_telegram.texto(radar, mensajes, momento, dia, enlaces),
+            credenciales,
+            botones=portada.get("botones"),
+        )
+        print("Portada enlazada")
+    except telegram_envio.ErrorTelegram as error:
+        print(f"Aviso: no se pudo enlazar la portada ({error})")
+
+
 def ejecutar_secciones(argumentos, datos_config, radar, registro, mis_seguidos):
     """Ejecuta las secciones enchufables pedidas con --secciones.
 
@@ -826,6 +850,11 @@ def _host_de_url(url):
     return host
 
 
+def _pausa_de(host):
+    """Segundos entre dos peticiones al mismo servidor."""
+    return PAUSA_GOOGLE_NEWS if host == HOST_GOOGLE_NEWS else PAUSA_POR_HOST
+
+
 def _procesar_lote_host(
     host, tareas, dias, max_fuente, registro, detalle, indice, cache_http=None
 ):
@@ -835,7 +864,7 @@ def _procesar_lote_host(
     peticiones simultáneas al mismo servidor sin necesidad de bloqueos, y se
     conserva el orden determinista de consulta para cada dominio.
     """
-    pausa = PAUSA_GOOGLE_NEWS if host == HOST_GOOGLE_NEWS else PAUSA_POR_HOST
+    pausa = _pausa_de(host)
     resultados = {}
     for posicion, (clave, categoria_id, fuente, es_temas) in enumerate(tareas):
         if posicion:
@@ -959,6 +988,13 @@ def construir_radar(
             )
     else:
         max_hilos = min(trabajadores, len(lotes_por_host))
+        # Primero los lotes con más pausas (Google News): son los que marcan
+        # cuánto tarda todo, y si esperan a tener hilo libre lo alargan.
+        lotes = sorted(
+            lotes_por_host.items(),
+            key=lambda lote: len(lote[1]) * _pausa_de(lote[0]),
+            reverse=True,
+        )
         with concurrent.futures.ThreadPoolExecutor(
             max_workers=max_hilos
         ) as ejecutor:
@@ -974,7 +1010,7 @@ def construir_radar(
                     indice,
                     cache_http,
                 )
-                for host, tareas in lotes_por_host.items()
+                for host, tareas in lotes
             ]
             for futuro in futuros:
                 datos_por_tarea.update(futuro.result())
@@ -1577,6 +1613,11 @@ def main():
                 argumentos, datos, radar, registro, mis_seguidos,
                 si_falla=([], []),
             )
+        # Portada con el índice de la edición (opcional, en config.json). El
+        # boletín de noche que sale de madrugada es del día anterior.
+        opciones_portada = portada_telegram.opciones(datos)
+        contexto = motor_secciones.crear_contexto(momento=argumentos.momento)
+        momento, dia = contexto["momento"], contexto["hoy"]
         if argumentos.telegram:
             mensajes = formato_telegram.formatear_radar(
                 radar,
@@ -1590,6 +1631,13 @@ def main():
             if argumentos.solo_secciones:
                 # Sin noticias, el resumen de fuentes no aporta nada.
                 mensajes = [m for m in mensajes if m.get("tipo") != "resumen"]
+            elif opciones_portada:
+                mensajes.insert(0, portada_telegram.crear(
+                    radar, mensajes, momento, dia, opciones_portada["web"]
+                ))
+            # turnos.py busca esta línea: sin ella consta que no salió nada y el
+            # boletín se puede reintentar sin miedo a repetirlo.
+            print("Empieza el envío", flush=True)
             resultados = telegram_envio.enviar_mensajes(
                 mensajes, credenciales
             )
@@ -1604,6 +1652,10 @@ def main():
             noticias_entregadas = telegram_envio.noticias_entregadas(
                 mensajes, resultados
             )
+            if mensajes and mensajes[0].get("tipo") == "portada":
+                enlazar_portada(
+                    mensajes, resultados, radar, credenciales, momento, dia
+                )
         elif argumentos.telegram_simular:
             mensajes = formato_telegram.formatear_radar(
                 radar,
@@ -1617,6 +1669,10 @@ def main():
             if argumentos.solo_secciones:
                 # Sin noticias, el resumen de fuentes no aporta nada.
                 mensajes = [m for m in mensajes if m.get("tipo") != "resumen"]
+            elif opciones_portada:
+                mensajes.insert(0, portada_telegram.crear(
+                    radar, mensajes, momento, dia, opciones_portada["web"]
+                ))
             for numero, mensaje in enumerate(mensajes, start=1):
                 tipo = mensaje.get("tipo", "texto")
                 if tipo == "encuesta":

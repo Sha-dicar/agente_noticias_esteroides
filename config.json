@@ -1,4 +1,5 @@
 {
+  "portada": {"activa": true, "web": "https://sha-dicar.github.io/agente_noticias_esteroides/"},
   "seguidos": {
     "jugadores": [
       {"nombre": "Luka Dončić", "buscar": ["Doncic"]},

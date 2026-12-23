@@ -10,7 +10,7 @@ Contrato de una sección (ver `secciones/tiempo.py` como ejemplo):
     TITULO = "🌦️ El tiempo"       # cabecera en negrita que añade el motor
     DESCRIPCION = "Qué hace hoy"  # una línea para --listar-secciones
     MOMENTOS = ("manana",)        # cuándo entra con --secciones auto:
-                                  # "manana" (07:17), "tarde" (15:17), "noche" (23:17)
+                                  # "manana" (07:15), "tarde" (15:15), "noche" (23:15)
     ORDEN = 10                    # posición en el boletín (menor = antes)
     DIAS_SEMANA = None            # opcional: (0,) = solo lunes; None = todos
 

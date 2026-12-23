@@ -16,10 +16,10 @@ import web
 AHORA = datetime(2026, 12, 21, 8, 30, tzinfo=timezone.utc)
 ARCHIVOS = ["index.html", "archivo.html", "juego.html", "feed.xml", "datos.json",
             "boletin.html", "estadisticas.html", "semana.epub",
-            "manifest.webmanifest", "icono.svg"]
+            "manifest.webmanifest", "icono.svg", "palabra.html"]
 # Páginas HTML (todas comparten cabecera, CSP y navegación).
 PAGINAS = ("index.html", "archivo.html", "juego.html", "boletin.html",
-           "estadisticas.html")
+           "estadisticas.html", "palabra.html")
 ATOM = "{http://www.w3.org/2005/Atom}"
 
 
