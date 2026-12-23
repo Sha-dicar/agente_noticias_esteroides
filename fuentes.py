@@ -108,6 +108,9 @@ def _descargar_http(url, limite_bytes=LIMITE_BYTES_FEED, cabeceras_extra=None):
             # Se lee un byte de más para saber si se supera el límite sin
             # traer a memoria el resto de la respuesta.
             datos = respuesta.read(limite + 1)
+            # Bytes anunciados (Content-Length) que no han llegado: read() no
+            # avisa si la conexión se corta a medias.
+            pendientes = getattr(respuesta, "length", None)
     except urllib.error.HTTPError as error:
         if error.code == 304 and cabeceras_extra:
             meta["sin_cambios"] = True
@@ -130,6 +133,9 @@ def _descargar_http(url, limite_bytes=LIMITE_BYTES_FEED, cabeceras_extra=None):
 
     if len(datos) > limite:
         return None, codigo, f"La respuesta supera el límite de {limite_texto}.", meta
+
+    if isinstance(pendientes, int) and pendientes > 0:
+        return None, codigo, "Descarga incompleta: la conexión se cortó.", meta
 
     # Algunos servidores envían gzip sin que lo hayamos pedido.
     if datos[:2] == b"\x1f\x8b":
@@ -166,10 +172,37 @@ def descargar_datos(url, limite_bytes=LIMITE_BYTES_FEED):
     return datos, codigo, motivo
 
 
+# Una o varias entidades numéricas seguidas: &#55357;&#56832; o &#xD83D;&#xDE00;
+_RE_ENTIDADES_NUMERICAS = re.compile(rb"(?:&#(?:[xX][0-9a-fA-F]{1,6}|[0-9]{1,7});)+")
+
+
+def _reparar_emojis_partidos(datos):
+    """Une los emojis escritos como dos medias entidades (surrogates).
+
+    Es un fallo de algunos generadores de RSS. No son caracteres válidos y
+    feedparser lanza una excepción que dejaría la fuente entera sin noticias.
+    """
+    def reparar(coincidencia):
+        codigos = [
+            int(e[1:], 16) if e[:1] in b"xX" else int(e)
+            for e in re.findall(rb"&#([xX]?[0-9a-fA-F]+);", coincidencia.group(0))
+        ]
+        if not any(0xD800 <= codigo <= 0xDFFF for codigo in codigos):
+            return coincidencia.group(0)  # lo normal: no se toca nada
+        if any(codigo > 0x10FFFF for codigo in codigos):
+            return b"&#65533;"
+        texto = "".join(map(chr, codigos)).encode("utf-16-le", "surrogatepass")
+        # Las parejas se unen; una mitad suelta queda como "carácter ilegible".
+        texto = texto.decode("utf-16-le", "replace")
+        return "".join(f"&#{ord(letra)};" for letra in texto).encode("ascii")
+
+    return _RE_ENTIDADES_NUMERICAS.sub(reparar, datos)
+
+
 def _analizar_feed_bytes(datos):
     """Analiza bytes descargados con feedparser aplicando la regla de bozo."""
     try:
-        feed = feedparser.parse(datos)
+        feed = feedparser.parse(_reparar_emojis_partidos(datos))
     except Exception as error:
         return None, f"Error inesperado al analizar: {error}"
 
@@ -252,7 +285,8 @@ def limpiar_texto(texto):
     texto = re.sub(r"<[^>]+>", " ", texto)
     texto = re.sub(r"[\u200b-\u200d\ufeff\u00ad]", "", texto)
     texto = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", texto)
-    texto = re.sub(r"\s+([,.;:!?])", r"\1", texto)
+    # El punto solo se pega a lo anterior si no empieza un nombre (".NET").
+    texto = re.sub(r"\s+([,;:!?]|\.(?!\w))", r"\1", texto)
     texto = re.sub(r"([(\[])\s+", r"\1", texto)
     texto = re.sub(r"\s+([)\]])", r"\1", texto)
     return " ".join(texto.split())
@@ -450,6 +484,8 @@ def _quitar_titulo_simple(texto, titulo):
 
     resto = texto_plano[len(titulo_plano):]
     if resto and resto[0] not in " \t\r\n-—:.,;|":
+        return texto
+    if re.match(r"\.\d", resto):  # "GPT-5" no está repetido en "GPT-5.5"
         return texto
     return resto.lstrip(" \t\r\n-—:.,;|")
 
@@ -777,6 +813,10 @@ ANCHO_MINIMO_FOTO = 400
 # BBC indica el ancho en un segmento de la ruta: /standard/240/ o /ws/240/.
 _RE_ANCHO_SEGMENTO = re.compile(r"/(?:standard|ws)/(\d+)/")
 
+# WordPress cambia los emojis del texto por imágenes diminutas de esta carpeta
+# (s.w.org/images/core/emoji/17.0.2/72x72/1f605.png): no son la foto de nada.
+_CARPETA_EMOJIS_WORDPRESS = "/images/core/emoji/"
+
 # Marca (_150x0.jpg) y WordPress, como NBAmaniacs (-300x169.jpg), indican las
 # dimensiones al final del nombre del archivo; el primer número es el ancho.
 _RE_ANCHO_SUFIJO = re.compile(
@@ -834,6 +874,9 @@ def _url_con_ancho_pequeno(url):
         consulta = partes.query
     except ValueError:
         return False
+
+    if _CARPETA_EMOJIS_WORDPRESS in ruta:
+        return True
 
     anchos = [int(ancho) for ancho in _RE_ANCHO_SEGMENTO.findall(ruta)]
     sufijo = _RE_ANCHO_SUFIJO.search(ruta)

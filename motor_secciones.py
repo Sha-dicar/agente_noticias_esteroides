@@ -135,7 +135,13 @@ def _resultado_valido(resultado):
     encuestas = resultado.get("encuestas")
     if texto is not None and not isinstance(texto, str):
         return False
-    if encuestas is not None and not isinstance(encuestas, list):
+    if encuestas is not None and (
+        not isinstance(encuestas, list)
+        or any(not isinstance(encuesta, dict) for encuesta in encuestas)
+    ):
+        return False
+    avisos = resultado.get("avisos")
+    if avisos is not None and not isinstance(avisos, (list, tuple)):
         return False
     # Un resultado vacío (sin texto ni encuestas) es válido: sirve para
     # devolver solo avisos cuando falló la descarga.
@@ -187,13 +193,41 @@ def ejecutar(modulos, ctx):
     return resultados, avisos
 
 
+def _recortar_lineas(texto, maximo):
+    """Recorta texto plano a `maximo` unidades UTF-16 (como cuenta Telegram).
+
+    Conserva las líneas enteras que caben, para no convertir una lista en un
+    párrafo ilegible. Si con eso se aprovecha menos de la mitad del sitio (una
+    cabecera seguida de un párrafo enorme), añade también un trozo de la
+    siguiente línea.
+    """
+    lineas = []
+    usadas = 0
+    todas = texto.splitlines()
+    for linea in todas:
+        ocupa = telegram_texto.unidades_utf16(linea) + 1  # +1 por el salto
+        if usadas + ocupa > maximo - 1:  # se reserva sitio para "…"
+            break
+        lineas.append(linea)
+        usadas += ocupa
+    if usadas >= maximo // 2:
+        return "\n".join(lineas).rstrip() + "\n…"
+    resto = "\n".join(todas[len(lineas):])
+    hueco = maximo - usadas
+    corto = comun.recortar(resto, hueco)
+    if telegram_texto.unidades_utf16(corto) > hueco:
+        # En el peor caso todo son emojis, que ocupan dos unidades cada uno.
+        corto = comun.recortar(resto, hueco // 2)
+    return "\n".join(lineas + [corto])
+
+
 def _bloque(resultado):
     """Cabecera en negrita + cuerpo de la sección, recortado si se pasa."""
     cuerpo = resultado["texto"].strip()
     bloque = f"<b>{comun.escapar(resultado['titulo'])}</b>\n{cuerpo}"
     if telegram_texto.longitud_visible_html(bloque) > LIMITE_SECCION:
         # Recorte seguro: pasamos a texto plano para no partir etiquetas.
-        plano = comun.recortar(_texto_plano(cuerpo), LIMITE_SECCION - 200)
+        plano = _recortar_lineas(_texto_plano(cuerpo).strip(), LIMITE_SECCION - 200)
         bloque = f"<b>{comun.escapar(resultado['titulo'])}</b>\n{comun.escapar(plano)}"
     return bloque
 
@@ -242,8 +276,10 @@ def a_mensajes(resultados):
             if resultado.get("imagen"):
                 cerrar_boletin()
                 if telegram_texto.longitud_visible_html(bloque) <= LIMITE_CAPTION:
+                    # El texto solo va en el pie de foto: si Telegram rechaza
+                    # la imagen, hay que mandarlo como mensaje normal.
                     mensajes.append(_mensaje("foto", bloque, imagen=resultado["imagen"],
-                                             caption=bloque))
+                                             caption=bloque, respaldo_texto=True))
                 else:
                     caption = f"<b>{comun.escapar(resultado['titulo'])}</b>"
                     mensajes.append(_mensaje("foto", bloque, imagen=resultado["imagen"],

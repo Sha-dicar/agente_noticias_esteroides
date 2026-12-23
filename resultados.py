@@ -146,7 +146,7 @@ def extraer_partidos(datos):
                 "en_juego": state == "in" and not terminado,
                 "programado": (state in (None, "pre")) and not terminado,
             }
-        except (KeyError, IndexError, TypeError):
+        except (KeyError, IndexError, TypeError, AttributeError):
             continue
         if partido["fecha"] is None:
             continue

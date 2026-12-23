@@ -88,7 +88,8 @@ def mencionado_en(texto, seguidos):
     normalizado = " ".join(normalizar(texto).split())
     for seguido in seguidos:
         for clave in seguido["claves"]:
-            if re.search(rf"\b{re.escape(clave)}\b", normalizado):
+            # No se usa \b porque falla con nombres acabados en punto ("Jr.").
+            if re.search(rf"(?<!\w){re.escape(clave)}(?!\w)", normalizado):
                 return seguido["nombre"]
     return None
 

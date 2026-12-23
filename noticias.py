@@ -350,6 +350,19 @@ def repartir_por_turnos(
     return elegidas, duplicadas, misma_historia_repetida
 
 
+def extra_aislado(nombre, funcion, *argumentos, si_falla=None, **opciones):
+    """Prepara un añadido del boletín sin que un error suyo lo cancele entero.
+
+    Si la función lanza algo inesperado (por ejemplo, porque una web cambió de
+    formato), se avisa y se devuelve `si_falla`: las noticias salen igual.
+    """
+    try:
+        return funcion(*argumentos, **opciones)
+    except Exception as error:
+        print(f"Aviso: {nombre} no disponible ({type(error).__name__}: {error})")
+        return si_falla
+
+
 def texto_resultados_de_ayer(hoy=None, descargar=None, mis_seguidos=None):
     """Prepara el mensaje HTML con los resultados del día anterior.
 
@@ -434,7 +447,11 @@ def ejecutar_porra(argumentos, credenciales, hoy=None, descargar=None):
     if hoy is None:
         hoy = datetime.now().date()
     argumentos_descarga = {} if descargar is None else {"descargar": descargar}
-    estado, aviso = porra.cargar(argumentos.porra_archivo)
+    # Una simulación o --no-guardar no deben mover ni un archivo corrupto.
+    guarda_estado = argumentos.telegram and not argumentos.no_guardar
+    estado, aviso = porra.cargar(
+        argumentos.porra_archivo, apartar_corrupto=guarda_estado
+    )
     avisos = [aviso] if aviso else []
 
     forzar = bool(getattr(argumentos, "porra_forzar_apertura", False))
@@ -502,11 +519,16 @@ def ejecutar_porra(argumentos, credenciales, hoy=None, descargar=None):
             or estado["semana_actual"].get("semana") != semana_hoy
         ):
             lunes, domingo = porra.rango_semana(hoy)
+            adelantados = estado.pop("resultados_adelantados", [])
             estado["semana_actual"] = {
                 "semana": semana_hoy,
                 "inicio": lunes.isoformat(),
                 "fin": domingo.isoformat(),
-                "resultados": [],
+                # Si el balance anterior salió con retraso, puede que ya se haya
+                # cerrado algún partido de la semana nueva.
+                "resultados": [
+                    r for r in adelantados if r.get("semana") == semana_hoy
+                ],
             }
 
         ya_conocidos = {p.get("id") for p in estado["pendientes"]} | set(
@@ -665,7 +687,9 @@ def procesar_fuente(
         resultado["descartes"] = descartes
 
     if cache_http is not None and not fuente.get("google_news"):
-        etag, last_modified = cache_feeds.obtener(cache_http, fuente["url"])
+        etag, last_modified = cache_feeds.obtener(
+            cache_http, fuente["url"], dias=dias
+        )
         feed, motivo, meta = fuentes.descargar_feed_condicional(
             fuente["url"], etag=etag, last_modified=last_modified
         )
@@ -1108,6 +1132,8 @@ def construir_radar(
                         fuente["url"],
                         etag=meta.get("etag"),
                         last_modified=meta.get("last_modified"),
+                        sin_cambios=bool(meta.get("sin_cambios")),
+                        dias=dias,
                     ):
                         cambio_cache = True
         if cambio_cache:
@@ -1529,13 +1555,15 @@ def main():
         # fuentes: si todo falló no se envía nada, tampoco estos mensajes.
         texto_resultados = None
         if argumentos.resultados:
-            texto_resultados = texto_resultados_de_ayer(mis_seguidos=mis_seguidos)
+            texto_resultados = extra_aislado(
+                "resultados", texto_resultados_de_ayer, mis_seguidos=mis_seguidos
+            )
         texto_tendencias = None
         if argumentos.tendencias:
-            texto_tendencias = texto_tendencias_de_hoy()
+            texto_tendencias = extra_aislado("tendencias", texto_tendencias_de_hoy)
         texto_efemeride = None
         if argumentos.efemeride:
-            texto_efemeride = texto_efemeride_de_hoy()
+            texto_efemeride = extra_aislado("efeméride", texto_efemeride_de_hoy)
         # Mensajes extra, en el orden en que se envían antes del resumen.
         extras = [
             (texto_resultados, "resultados"),
@@ -1544,8 +1572,10 @@ def main():
         ]
         resultados_secciones, mensajes_secciones = [], []
         if argumentos.secciones:
-            resultados_secciones, mensajes_secciones = ejecutar_secciones(
-                argumentos, datos, radar, registro, mis_seguidos
+            resultados_secciones, mensajes_secciones = extra_aislado(
+                "secciones", ejecutar_secciones,
+                argumentos, datos, radar, registro, mis_seguidos,
+                si_falla=([], []),
             )
         if argumentos.telegram:
             mensajes = formato_telegram.formatear_radar(
@@ -1640,7 +1670,11 @@ def main():
     # La porra se ejecuta aislada del radar: si lanza un error inesperado tras
     # haberse enviado las noticias, el historial se sigue guardando igualmente
     # para no repetirlas en la ejecución siguiente.
-    if argumentos.porra:
+    if argumentos.porra and argumentos.telegram and argumentos.no_guardar:
+        # Sin guardar su estado, las encuestas quedarían abiertas para siempre
+        # en el canal: nadie sabría que hay que cerrarlas.
+        print("Aviso: la porra no se envía porque su estado no se guardaría.")
+    elif argumentos.porra:
         try:
             porra_guardada = ejecutar_porra(argumentos, credenciales)
         except Exception as error:

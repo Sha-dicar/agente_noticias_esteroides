@@ -31,7 +31,7 @@ class PruebasRetoPython(unittest.TestCase):
         texto = resultado["texto"]
         self.assertIn("Semana 2", texto)
         self.assertIn("Segundo reto", texto)
-        self.assertIn("<tg-spoiler><code>x = 2\nprint(x)</code></tg-spoiler>", texto)
+        self.assertIn("<tg-spoiler>x = 2\nprint(x)</tg-spoiler>", texto)
         self.assertNotIn("Pista:", texto)  # sin pista no hay línea vacía
         self.assertEqual(resultado["avisos"], [])
 
@@ -87,7 +87,7 @@ class PruebasRetoPython(unittest.TestCase):
         datos, _ = comun.cargar_estatico(reto_python.ARCHIVO)
         for numero, reto in enumerate(reto_python.retos_validos(datos), start=1):
             texto = reto_python.presentar(reto, numero)
-            self.assertIn("<tg-spoiler><code>", texto, reto["titulo"])
+            self.assertIn("<tg-spoiler>", texto, reto["titulo"])
             self.assertLess(telegram_texto.longitud_visible_html(texto), 1200, reto["titulo"])
             # Código legible para principiantes: una instrucción por línea.
             self.assertNotIn(";", reto["solucion"], reto["titulo"])

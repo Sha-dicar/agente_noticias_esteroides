@@ -82,7 +82,9 @@ ETIQUETAS_SIN_TEXTO = {"script", "style"}
 
 # Caracteres que XML 1.0 no admite: si llegaran al feed, sería inválido.
 _NO_XML = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff￾￿]")
-_ETIQUETA = re.compile(r"<[^>]*>")
+# Tras "<" tiene que venir una letra, "/", "!" o "?": en "Inflación < 2 % y
+# > 5 %" los signos son texto normal y no deben borrar lo que hay en medio.
+_ETIQUETA = re.compile(r"<[a-zA-Z/!?][^>]*>")
 
 ATOM = "http://www.w3.org/2005/Atom"
 ID_FEED = "tag:radar-personal.invalid,2026:feed"
@@ -403,11 +405,13 @@ def secciones_web(resultados_secciones):
     return secciones
 
 
-def entradas_historial(registro, ahora_local, dias=DIAS_ARCHIVO):
+def entradas_historial(registro, ahora_local, dias=DIAS_ARCHIVO, zona=None):
     """Entradas válidas del historial de los últimos `dias`, más nuevas antes.
 
     Cada una: {"titulo", "fuente", "categoria", "enlace", "visto" (datetime
     local)}. El enlace se reconstruye desde clave_enlace solo si es http(s).
+    `zona` None es la del sistema, que aplica a cada fecha su horario de verano
+    o de invierno (la de `ahora_local` es un desfase fijo: el de hoy).
     """
     if not isinstance(registro, dict):
         return []
@@ -423,7 +427,7 @@ def entradas_historial(registro, ahora_local, dias=DIAS_ARCHIVO):
         if visto is None:
             continue
         try:
-            visto = visto.astimezone(ahora_local.tzinfo)
+            visto = visto.astimezone(zona)
         except (OverflowError, ValueError, OSError):
             continue  # fecha absurda (año 1, año 9999…): se ignora
         if visto < limite or visto > ahora_local + timedelta(days=1):
@@ -542,7 +546,7 @@ a:hover{color:var(--acento)}
 .seccion h3{font:700 1.1rem var(--serif);margin:0}
 .seccion pre{white-space:pre-wrap;background:var(--chip);padding:8px;border-radius:8px}
 .seccion blockquote{margin:6px 0;padding-left:10px;border-left:3px solid var(--linea)}
-.spoiler{background:var(--tinta);color:transparent;border-radius:4px;cursor:pointer}
+.spoiler{white-space:pre-wrap;background:var(--tinta);color:transparent;border-radius:4px;cursor:pointer}
 .spoiler:hover,.spoiler:focus{background:transparent;color:inherit}
 .encuesta{margin-top:8px;padding:10px;border:1px dashed var(--linea);border-radius:10px}
 .encuesta p{margin:0 0 4px;font-weight:600}
@@ -873,7 +877,7 @@ JS_JUEGO = """
     if(!respondida&&/^[1-4]$/.test(ev.key)){
       var b=elOpciones.querySelectorAll('button')[parseInt(ev.key,10)-1];
       if(b){ev.preventDefault();responder(b);}
-    }else if(respondida&&(ev.key==='n'||((ev.key==='Enter'||ev.key===' ')&&document.activeElement!==elSiguiente))){
+    }else if(respondida&&(ev.key==='n'||((ev.key==='Enter'||ev.key===' ')&&!document.activeElement.closest('a,button')))){
       ev.preventDefault(); nueva();
     }
   });
@@ -1214,9 +1218,11 @@ def html_portada(categorias, secciones, ahora_local):
         partes.append('<p class="vacio">No hay noticias nuevas en esta edición. '
                       'Echa un vistazo a la <a href="archivo.html">hemeroteca</a>.</p>')
 
-    scripts = ""
+    # La lista de lectura vive en el navegador: también hace falta su script
+    # cuando esta edición no trae noticias. Los filtros, en cambio, no.
+    scripts = f"<script>{JS_GUARDADAS}</script>"
     if total:
-        scripts = f"<script>{JS_GUARDADAS}</script><script>{JS_FILTROS}</script>"
+        scripts += f"<script>{JS_FILTROS}</script>"
     titulo = f"{NOMBRE_PERIODICO} · {fecha_larga(ahora_local)}"
     return pagina(titulo, "index.html", "\n".join(partes), scripts)
 
@@ -1417,7 +1423,7 @@ def generar_feed(categorias, entradas, ahora_local):
         sub(entrada, "title", titulo)
         # El id debe ser único y estable: la URL si existe; si no, un tag:.
         id_entrada = enlace or f"tag:radar-personal.invalid,2026:{identificador(titulo, fuente)}"
-        if id_entrada in ids_usados:
+        while id_entrada in ids_usados:
             id_entrada = f"tag:radar-personal.invalid,2026:{identificador(id_entrada, titulo, fuente)}"
         ids_usados.add(id_entrada)
         sub(entrada, "id", id_entrada)
@@ -1505,7 +1511,7 @@ def generar_sitio(carpeta, radar, resultados_secciones=None, registro=None,
     ahora_local = a_local(ahora)
     categorias = categorias_del_radar(radar)
     secciones = secciones_web(resultados_secciones)
-    entradas = entradas_historial(registro, ahora_local)
+    entradas = entradas_historial(registro, ahora_local, zona=zona)
     titulos = {c["id"]: c["titulo"] for c in categorias}
 
     os.makedirs(carpeta, exist_ok=True)
@@ -1579,8 +1585,12 @@ def main(argumentos=None):
         if problema or not isinstance(datos, dict):
             print(f"Error: {problema or 'datos.json no tiene el formato esperado'}.")
             return 1
-        radar = {"categorias": datos.get("categorias") or []}
+        categorias = datos.get("categorias") or []
         secciones = datos.get("secciones") or []
+        if not isinstance(categorias, list) or not isinstance(secciones, list):
+            print("Error: datos.json no tiene el formato esperado.")
+            return 1
+        radar = {"categorias": categorias}
 
     rutas = generar_sitio(opciones.salida, radar, secciones, registro)
     for ruta in rutas:

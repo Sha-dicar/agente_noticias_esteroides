@@ -83,7 +83,11 @@ def hace_cuanto(fecha):
 
 def formatear_fecha(fecha):
     """Convierte un timestamp UTC a la hora local del sistema."""
-    return datetime.fromtimestamp(fecha).strftime("%Y-%m-%d %H:%M")
+    try:
+        return datetime.fromtimestamp(fecha).strftime("%Y-%m-%d %H:%M")
+    except (OSError, OverflowError, ValueError):
+        # Algún feed trae años absurdos (9999) que el sistema no admite.
+        return "fecha no válida"
 
 
 def mostrar_noticia(noticia, numero, max_descripcion):

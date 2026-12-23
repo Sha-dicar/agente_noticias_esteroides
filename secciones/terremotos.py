@@ -185,7 +185,7 @@ def terremotos_mundo(datos, desde, minimo):
             "momento": momento,
             "profundidad": profundidad,
             "url": propiedades.get("url"),
-            "alerta": ALERTAS.get(propiedades.get("alert")),
+            "alerta": ALERTAS.get(str(propiedades.get("alert"))),
         })
     # Los más fuertes primero.
     lista.sort(key=lambda t: t["magnitud"], reverse=True)

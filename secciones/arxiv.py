@@ -54,7 +54,7 @@ def cantidad_pedida(opciones):
     """Lee "cantidad"; si no es un número razonable, usa 3."""
     try:
         cantidad = int(opciones.get("cantidad", CANTIDAD_POR_DEFECTO))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return CANTIDAD_POR_DEFECTO
     return max(1, min(5, cantidad))
 

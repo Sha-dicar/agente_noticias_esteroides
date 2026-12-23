@@ -39,7 +39,7 @@ def entero_entre(valor, minimo, maximo, por_defecto):
     """
     try:
         valor = int(valor)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return por_defecto
     return max(minimo, min(maximo, valor))
 
@@ -100,5 +100,6 @@ def generar(ctx):
     if not lineas:
         return {"texto": None, "avisos": ["GitHub: no hay repos que mostrar"]}
 
-    cabecera = f"<i>Creados en los últimos {dias} días, por estrellas</i>"
+    periodo = "el último día" if dias == 1 else f"los últimos {dias} días"
+    cabecera = f"<i>Creados en {periodo}, por estrellas</i>"
     return {"texto": cabecera + "\n" + "\n".join(lineas), "avisos": []}

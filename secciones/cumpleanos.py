@@ -86,26 +86,27 @@ def frase(fecha_valida, cuando, dias):
     anios = None
     if fecha_valida["anio"]:
         anios = cuando.year - fecha_valida["anio"]
+    edad = comun.cantidad_con_nombre(anios, "año", "años")
     emoji = EMOJIS[tipo]
     if dias == 0:
         if tipo == "cumpleaños":
             if anios:
-                return f"{emoji} <b>¡Hoy cumple {nombre} {anios} años!</b>"
+                return f"{emoji} <b>¡Hoy cumple {nombre} {edad}!</b>"
             return f"{emoji} <b>¡Hoy es el cumpleaños de {nombre}!</b>"
         if tipo == "aniversario":
-            extra = f" ({anios} años)" if anios else ""
+            extra = f" ({edad})" if anios else ""
             return f"{emoji} <b>¡Hoy es el aniversario de {nombre}{extra}!</b>"
-        extra = f" (hace {anios} años)" if anios else ""
+        extra = f" (hace {edad})" if anios else ""
         return f"{emoji} <b>Hoy: {nombre}{extra}</b>"
     momento = "mañana" if dias == 1 else f"el {comun.fecha_legible(cuando)} (en {dias} días)"
     if tipo == "cumpleaños":
         if anios:
-            return f"• {emoji} {nombre} cumple {anios} años {momento}"
+            return f"• {emoji} {nombre} cumple {edad} {momento}"
         return f"• {emoji} Cumpleaños de {nombre} {momento}"
     if tipo == "aniversario":
-        extra = f" ({anios} años)" if anios else ""
+        extra = f" ({edad})" if anios else ""
         return f"• {emoji} Aniversario de {nombre}{extra} {momento}"
-    extra = f" (hace {anios} años)" if anios else ""
+    extra = f" (hace {edad})" if anios else ""
     return f"• {emoji} {nombre}{extra} {momento}"
 
 
@@ -144,5 +145,6 @@ def generar(ctx):
     lineas = [frase(valida, cuando, dias)
               for dias, _, valida, cuando in proximas[:MAXIMO_LINEAS]]
     if len(proximas) > MAXIMO_LINEAS:
-        lineas.append(f"… y {len(proximas) - MAXIMO_LINEAS} fechas más esta semana")
+        resto = comun.cantidad_con_nombre(len(proximas) - MAXIMO_LINEAS, "fecha", "fechas")
+        lineas.append(f"… y {resto} más esta semana")
     return {"texto": "\n".join(lineas), "avisos": avisos}

@@ -250,6 +250,7 @@ def generar(ctx):
         return None
     lineas = [linea_aviso(aviso, hoy, ahora.tzinfo) for aviso in mios[:MAXIMO_AVISOS]]
     if len(mios) > MAXIMO_AVISOS:
-        lineas.append(f"<i>…y {len(mios) - MAXIMO_AVISOS} avisos más.</i>")
+        resto = comun.cantidad_con_nombre(len(mios) - MAXIMO_AVISOS, "aviso", "avisos")
+        lineas.append(f"<i>…y {resto} más.</i>")
     lineas.append(f"<i>Detalles en {comun.enlace(ENLACE_AEMET, 'AEMET')}.</i>")
     return {"texto": "\n".join(lineas), "avisos": []}

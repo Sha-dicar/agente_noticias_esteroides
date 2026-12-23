@@ -195,12 +195,16 @@ def titulo_corto(titulo):
 
 
 def coincidencias(lista, palabras):
-    """Disposiciones cuyo título contiene alguna palabra: [(palabra, disp)]."""
+    """Disposiciones cuyo título contiene alguna palabra: [(palabra, disp)].
+
+    Tiene que haber una palabra que empiece igual: "impuesto" encuentra
+    "impuestos", pero "oposiciones" no encuentra "proposiciones".
+    """
     resultado = []
     for disposicion in lista:
         titulo = parte_util(disposicion["titulo"])
         for palabra in palabras:
-            if normalizar(palabra) in titulo:
+            if re.search(rf"(?<!\w){re.escape(normalizar(palabra))}", titulo):
                 resultado.append((palabra, disposicion))
                 break
     return resultado

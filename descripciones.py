@@ -9,9 +9,16 @@ import re
 import urllib.parse
 
 
+# Tienen que ser palabras enteras ("volver más" no contiene "ver más"). Con
+# mayúscula es el texto de un enlace ("…su hija Xana Leer", así acaban Marca y
+# El Mundo). En minúscula solo cuenta si va suelto, tras un punto o en otra
+# línea: en "diez libros para leer" forma parte de la frase.
 COLETILLAS = re.compile(
-    r"(?i)\s*(leer más|leer la noticia|leer|seguir leyendo|ver más|"
-    r"read more|continue reading)\s*[.!…»›→]*\s*$"
+    r"(?:\s*(?<!\w)(?:Leer más|Leer la noticia|Seguir leyendo|Ver más|"
+    r"Read more|Continue reading|Leer)"
+    r"|(?:^|\n|(?<=[.!?…»:]))\s*(?i:leer más|leer la noticia|seguir leyendo|"
+    r"ver más|read more|continue reading|leer))"
+    r"\s*[.!…»›→]*\s*$"
 )
 
 
@@ -79,6 +86,18 @@ def quitar_publicidad_inicial_youtube(descripcion):
     return "\n\n".join(parrafos[primero_util:]).strip()
 
 
+def _empieza_repitiendo(texto, inicio):
+    """True si `texto` empieza por `inicio` como palabras completas.
+
+    Así "Sora" no se da por repetido en "Soraya…" ni "GPT-5" en "GPT-5.5…".
+    """
+    if not inicio or not texto.lower().startswith(inicio.lower()):
+        return False
+    resto = texto[len(inicio):]
+    termina_en_letra = re.search(r"\w$", inicio)
+    return not (termina_en_letra and re.match(r"\w|\.\d", resto))
+
+
 def quitar_titulo_repetido(titulo, descripcion, fuente):
     """Quita el título inicial de la descripción y deja el resto útil."""
     titulo_cmp = " ".join(titulo.split())
@@ -96,24 +115,18 @@ def quitar_titulo_repetido(titulo, descripcion, fuente):
     prefijo_release = "Release: "
     descripcion = descripcion.lstrip()
     if (
-        titulo_cmp
-        and descripcion.startswith(prefijo_release)
-        and descripcion[len(prefijo_release):]
-        .lower()
-        .startswith(titulo_cmp.lower())
+        descripcion.startswith(prefijo_release)
+        and _empieza_repitiendo(descripcion[len(prefijo_release):], titulo_cmp)
     ):
         descripcion = descripcion[len(prefijo_release):]
 
-    if (
-        not titulo_cmp
-        or not descripcion.lower().startswith(titulo_cmp.lower())
-    ):
+    if not _empieza_repitiendo(descripcion, titulo_cmp):
         return descripcion.strip()
 
     resto = descripcion[len(titulo_cmp):].lstrip(" \t\r\n-–—:.,;|")
     if fuente:
         fuente_cmp = fuente.strip()
-        if resto[:len(fuente_cmp)].lower() == fuente_cmp.lower():
+        if _empieza_repitiendo(resto, fuente_cmp):
             resto = resto[len(fuente_cmp):].lstrip(" \t\r\n-–—:.,;|")
 
     return resto.strip()

@@ -28,7 +28,7 @@ def cargar(ruta=RUTA_POR_DEFECTO):
             datos = json.load(archivo)
     except FileNotFoundError:
         return nueva()
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, RecursionError) as error:
         print(f"Aviso: no se pudo leer la caché de feeds '{ruta}' ({error}); se ignora.")
         return nueva()
 
@@ -51,27 +51,48 @@ def cargar(ruta=RUTA_POR_DEFECTO):
                 ),
                 "visto": visto,
             }
+            dias = entrada.get("dias")
+            if isinstance(dias, int) and not isinstance(dias, bool):
+                limpia["feeds"][url]["dias"] = dias
     return limpia
 
 
-def obtener(cache, url):
-    """Devuelve (etag, last_modified) guardados para `url`, o (None, None)."""
+def obtener(cache, url, dias=None):
+    """Devuelve (etag, last_modified) guardados para `url`, o (None, None).
+
+    Si ahora se piden más `dias` que cuando se guardó, no se devuelve nada: hay
+    que descargar el feed entero, porque sus noticias más antiguas se dejaron
+    fuera aquella vez y un HTTP 304 las ocultaría.
+    """
     if not isinstance(cache, dict):
         return None, None
     entrada = (cache.get("feeds") or {}).get(url)
     if not isinstance(entrada, dict):
         return None, None
+    guardados = entrada.get("dias")
+    if dias is not None and guardados is not None and dias > guardados:
+        return None, None
     return entrada.get("etag"), entrada.get("last_modified")
 
 
-def actualizar(cache, url, etag=None, last_modified=None, ahora=None):
-    """Actualiza las cabeceras de `url` en memoria. Devuelve True si cambió algo."""
+def actualizar(cache, url, etag=None, last_modified=None, ahora=None,
+               sin_cambios=False, dias=None):
+    """Actualiza las cabeceras de `url` en memoria. Devuelve True si cambió algo.
+
+    Con `sin_cambios=True` (HTTP 304) la cabecera que falte se conserva, porque
+    el contenido sigue siendo el mismo. En una descarga nueva no: un ETag viejo
+    junto a una fecha nueva impediría volver a recibir un 304. `dias` es la
+    antigüedad máxima de las noticias que se miraron (ver obtener).
+    """
     if not isinstance(cache, dict) or not url or (not etag and not last_modified):
         return False
     feeds = cache.setdefault("feeds", {})
     anterior = feeds.get(url) or {}
-    nuevo_etag = etag if etag else anterior.get("etag")
-    nuevo_lm = last_modified if last_modified else anterior.get("last_modified")
+    nuevo_etag = etag
+    nuevo_lm = last_modified
+    if sin_cambios:
+        nuevo_etag = etag or anterior.get("etag")
+        nuevo_lm = last_modified or anterior.get("last_modified")
     instante = (
         datetime.now(timezone.utc) if ahora is None else ahora
     ).isoformat()
@@ -86,7 +107,12 @@ def actualizar(cache, url, etag=None, last_modified=None, ahora=None):
         "last_modified": nuevo_lm,
         "visto": instante,
     }
-    return cambio
+    if sin_cambios and anterior.get("dias") is not None:
+        # Con un 304 no se ha vuelto a mirar el feed: vale lo que ya se miró.
+        dias = anterior["dias"]
+    if dias is not None:
+        feeds[url]["dias"] = dias
+    return cambio or anterior.get("dias") != dias
 
 
 def eliminar(cache, url):

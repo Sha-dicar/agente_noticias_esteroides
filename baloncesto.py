@@ -106,7 +106,7 @@ def _coincide(nombre, seguido):
 def _es_equipo_seguido(nombre_equipo, equipos):
     texto = " ".join(normalizar(nombre_equipo).split())
     return any(
-        re.search(rf"\b{re.escape(clave)}\b", texto)
+        re.search(rf"(?<!\w){re.escape(clave)}(?!\w)", texto)
         for equipo in equipos
         for clave in equipo["claves"]
     )
@@ -131,8 +131,9 @@ def lineas_jugadores(resumen, jugadores, en_juego=False):
         try:
             siglas = equipo["team"].get("abbreviation", "")
             tabla = equipo["statistics"][0]
-            columnas = tabla["names"]
-            filas = tabla["athletes"]
+            # Con "or []", una tabla nula (null) cuenta como vacía.
+            columnas = tabla["names"] or []
+            filas = tabla["athletes"] or []
         except (KeyError, IndexError, TypeError, AttributeError):
             continue
         for fila in filas:

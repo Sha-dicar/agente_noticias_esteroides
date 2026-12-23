@@ -107,7 +107,7 @@ def bloque_combustible(nombre, campo, lista):
     con_precio.sort(key=lambda p: p[0])
     lineas = [
         f"<b>{nombre}</b>: media {comun.numero(media, 3)} €/l "
-        f"({len(con_precio)} gasolineras)"
+        f"({comun.cantidad_con_nombre(len(con_precio), 'gasolinera', 'gasolineras')})"
     ]
     for precio, estacion in con_precio[:CUANTAS_BARATAS]:
         rotulo = comun.recortar(bonito(estacion.get("Rótulo")) or "Sin rótulo", 25)

@@ -246,7 +246,11 @@ def generar(ctx):
                     linea = linea_campeon(partido)
                     if linea:
                         campeones.append((partido["fecha"], linea))
-            elif dia == hoy and not partido["terminado"] and seguido:
+            # "post" sin terminar es un partido cancelado o suspendido.
+            elif (
+                dia == hoy and seguido and not partido["terminado"]
+                and partido["estado"] != "post"
+            ):
                 de_hoy.append((partido["fecha"], linea_hoy(partido, claves)))
     bloques = []
     if de_ayer or campeones:

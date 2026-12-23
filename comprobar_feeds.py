@@ -51,7 +51,7 @@ def leer_candidatos(ruta):
     except FileNotFoundError:
         print(f"No se encontró el archivo de candidatos '{ruta}'.")
         return None
-    except OSError as error:
+    except (OSError, UnicodeDecodeError) as error:
         print(
             f"No se pudo leer el archivo de candidatos '{ruta}': "
             f"{limpiar_texto(error)}"
@@ -94,7 +94,11 @@ def tiene_imagen(entrada):
     return bool(
         entrada.get("media_thumbnail")
         or entrada.get("media_content")
-        or entrada.get("enclosures")
+        # Un enclosure también puede ser el audio de un podcast.
+        or any(
+            fuentes.es_elemento_imagen(adjunto)
+            for adjunto in entrada.get("enclosures") or []
+        )
     )
 
 

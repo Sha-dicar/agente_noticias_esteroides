@@ -105,7 +105,11 @@ def valores_validos(entradas, tipo):
     valores = {e[tipo] for e in entradas if e[tipo]}
     if tipo == "fuente":
         valores.discard(NOMBRE_GOOGLE_NEWS)  # no dice qué medio fue
-    return sorted(valores)
+    # "Marca" y "MARCA" son el mismo medio: solo cuenta una vez.
+    distintos = {}
+    for valor in sorted(valores):
+        distintos.setdefault(valor.casefold(), valor)
+    return sorted(distintos.values())
 
 
 def candidatas_para(del_dia, tipo):
@@ -154,7 +158,10 @@ def crear_encuesta(entradas, hoy, zona, nombres):
         if len(valores) < OPCIONES or not candidatas:
             continue
         elegida = azar.choice(candidatas)
-        falsas = azar.sample([v for v in valores if v != elegida[tipo]], OPCIONES - 1)
+        falsas = azar.sample(
+            [v for v in valores if v.casefold() != elegida[tipo].casefold()],
+            OPCIONES - 1,
+        )
         opciones = [elegida[tipo]] + falsas
         azar.shuffle(opciones)
         visibles = [recortar_utf16(nombre_legible(o, tipo, nombres), MAXIMO_OPCION)

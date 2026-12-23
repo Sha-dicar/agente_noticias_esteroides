@@ -69,7 +69,9 @@ def presentar(reto, semana):
         lineas.append(f"💡 <b>Pista:</b> <i>{comun.escapar(reto['pista'])}</i>")
     codigo = comun.escapar(reto["solucion"])
     if len(reto["solucion"]) <= MAXIMO_SPOILER:
-        lineas.append(f"✅ <b>Solución</b> (toca para verla):\n<tg-spoiler><code>{codigo}</code></tg-spoiler>")
+        # Sin <code>: Telegram no admite código dentro de un spoiler y la
+        # solución quedaría a la vista.
+        lineas.append(f"✅ <b>Solución</b> (toca para verla):\n<tg-spoiler>{codigo}</tg-spoiler>")
     else:
         lineas.append(f"✅ <b>Solución:</b>\n<pre>{codigo}</pre>")
     return "\n".join(lineas)

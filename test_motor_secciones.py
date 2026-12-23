@@ -291,7 +291,8 @@ class TestQuizTelegram(unittest.TestCase):
             telegram_envio.enviar_encuesta("¿2+2?", ["3", "4"], self.CRED, correcta=1, explicacion="Fácil")
         datos = peticion.call_args[0][1]
         self.assertEqual(datos["type"], "quiz")
-        self.assertEqual(datos["correct_option_id"], 1)
+        # Lista desde la Bot API 9.6 (antes era el número "correct_option_id").
+        self.assertEqual(datos["correct_option_ids"], [1])
         self.assertEqual(datos["explanation"], "Fácil")
 
     def test_quiz_correcta_invalida(self):

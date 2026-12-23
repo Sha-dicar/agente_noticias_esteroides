@@ -171,12 +171,13 @@ def es_valida(emision):
 def agrupar(emisiones):
     """Junta las emisiones de la misma serie (a veces se publican 8 de golpe).
 
-    Devuelve un diccionario por serie con la lista de episodios de hoy y si
-    alguno es estreno de temporada.
+    Cada temporada va aparte: si el mismo día acaba la 2 y empieza la 3, el
+    estreno es de la 3. Devuelve un diccionario por serie y temporada con la
+    lista de episodios de hoy.
     """
     series = {}
     for emision in emisiones:
-        clave = emision["id"]
+        clave = (emision["id"], emision["temporada"])
         if clave not in series:
             series[clave] = dict(emision, episodios=[])
         grupo = series[clave]
@@ -218,10 +219,17 @@ def es_destacada(serie):
 
 
 def elegir(series, maximo):
-    """Las `maximo` series destacadas con más puntos."""
+    """Las `maximo` series destacadas con más puntos, sin repetir ninguna.
+
+    Si una serie tiene hoy varias temporadas, se queda con la de más puntos:
+    así no ocupa ella sola todos los huecos.
+    """
     candidatas = [s for s in series if es_destacada(s)]
     candidatas.sort(key=lambda s: (-puntuacion(s), s["nombre"].lower()))
-    return candidatas[:maximo]
+    elegidas = {}
+    for serie in candidatas:
+        elegidas.setdefault(serie["id"], serie)
+    return list(elegidas.values())[:maximo]
 
 
 def episodios_legibles(serie):

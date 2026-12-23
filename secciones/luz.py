@@ -47,7 +47,8 @@ def precios_pvpc(datos, dia):
     if not isinstance(datos, dict):
         return []
     serie = None
-    for elemento in datos.get("included") or []:
+    series = datos.get("included")
+    for elemento in series if isinstance(series, list) else []:
         if isinstance(elemento, dict) and elemento.get("type") == "PVPC":
             serie = elemento
             break

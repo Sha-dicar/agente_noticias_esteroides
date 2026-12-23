@@ -75,7 +75,8 @@ def construir_url(ciudad):
 def ciudades_validas(opciones):
     """Lee las ciudades de las opciones; si no hay o están mal, Madrid."""
     ciudades = []
-    for ciudad in opciones.get("ciudades") or []:
+    pedidas = opciones.get("ciudades")
+    for ciudad in pedidas if isinstance(pedidas, list) else []:
         try:
             nombre = str(ciudad["nombre"]).strip()
             lat, lon = float(ciudad["lat"]), float(ciudad["lon"])
@@ -102,13 +103,27 @@ def consejo(prob_lluvia, uv, maxima, minima, viento):
     return ", ".join(consejos)
 
 
-def linea_ciudad(nombre, datos, indice):
-    """Una línea con la previsión del día `indice` (0 hoy, 1 mañana)."""
-    diario = datos.get("daily") or {}
+def linea_ciudad(nombre, datos, indice, dia=None):
+    """Una línea con la previsión del día `indice` (0 hoy, 1 mañana).
+
+    Con `dia` se busca esa fecha en la respuesta. Hace falta cuando el boletín
+    de la noche llega pasadas las 00:00: para Open-Meteo "hoy" ya es el día
+    siguiente, y la posición 1 sería pasado mañana.
+    """
+    diario = datos.get("daily") if isinstance(datos, dict) else None
+    if not isinstance(diario, dict):
+        return None
+    fechas = diario.get("time")
+    if dia is not None and isinstance(fechas, list):
+        if dia.isoformat() not in fechas:
+            return None
+        indice = fechas.index(dia.isoformat())
 
     def valor(clave):
-        lista = diario.get(clave) or []
-        return lista[indice] if len(lista) > indice else None
+        lista = diario.get(clave)
+        if not isinstance(lista, list) or len(lista) <= indice:
+            return None
+        return comun.numero_finito(lista[indice])
 
     codigo = valor("weather_code")
     maxima, minima = valor("temperature_2m_max"), valor("temperature_2m_min")
@@ -141,9 +156,11 @@ def generar(ctx):
         if motivo:
             avisos.append(f"{ciudad['nombre']}: {motivo}")
             continue
-        linea = linea_ciudad(ciudad["nombre"], datos or {}, indice)
+        linea = linea_ciudad(ciudad["nombre"], datos, indice, dia)
         if linea:
             lineas.append(linea)
+        else:
+            avisos.append(f"{ciudad['nombre']}: Open-Meteo no trae la previsión")
     if not lineas:
         return {"texto": None, "avisos": avisos}
     cabecera = f"<i>{'Mañana' if indice else 'Hoy'}, {comun.fecha_legible(dia)}</i>"

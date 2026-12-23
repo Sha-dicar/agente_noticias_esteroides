@@ -19,13 +19,17 @@ ORDEN_TEMAS_POR_DEFECTO = "relevancia"
 def cargar_config(ruta):
     """Lee el JSON de configuración; devuelve el objeto o None si falla."""
     try:
-        with open(ruta, encoding="utf-8") as archivo:
+        # "utf-8-sig" acepta también el BOM que añaden algunos editores.
+        with open(ruta, encoding="utf-8-sig") as archivo:
             datos = json.load(archivo)
     except FileNotFoundError:
         print(f"No se encontró el archivo de configuración '{ruta}'.")
         return None
     except json.JSONDecodeError as error:
         print(f"El archivo de configuración '{ruta}' no es un JSON válido: {error}.")
+        return None
+    except UnicodeDecodeError:
+        print(f"El archivo de configuración '{ruta}' debe guardarse en UTF-8.")
         return None
     except OSError as error:
         print(f"No se pudo leer el archivo de configuración '{ruta}': {error}")

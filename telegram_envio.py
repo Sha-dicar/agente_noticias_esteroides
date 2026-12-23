@@ -147,6 +147,12 @@ def leer_credenciales(ruta=None):
             "No se pudo leer el archivo de credenciales de Telegram: "
             f"'{ruta_archivo}'."
         ) from None
+    except UnicodeDecodeError:
+        # Windows PowerShell 5.1 guarda en UTF-16 al redirigir con ">".
+        raise ErrorTelegram(
+            "El archivo de credenciales de Telegram debe estar guardado en "
+            f"UTF-8: '{ruta_archivo}'."
+        ) from None
 
     datos = {}
     for linea in lineas:
@@ -367,7 +373,9 @@ def enviar_encuesta(
         ):
             raise ErrorTelegram("La respuesta correcta del quiz no es válida.")
         datos["type"] = "quiz"
-        datos["correct_option_id"] = correcta
+        # Desde la Bot API 9.6 (abril de 2026) es una lista: puede haber varias
+        # respuestas correctas. El antiguo "correct_option_id" ya no existe.
+        datos["correct_option_ids"] = [correcta]
         if explicacion:
             if telegram_texto.unidades_utf16(explicacion) > 200:
                 raise ErrorTelegram(
@@ -405,7 +413,9 @@ def enviar_mensajes(mensajes, credenciales, pausa=1.1):
     El primer mensaje entregado con éxito suena; los siguientes se envían en
     silencio. Las fotos normales caen a texto si Telegram rechaza la imagen.
     Las fotos con caption largo son opcionales: el texto completo que las
-    acompaña es el mensaje obligatorio. No se detiene al primer fallo.
+    acompaña es el mensaje obligatorio. Una foto opcional con `respaldo_texto`
+    lleva su único texto en el caption, así que también cae a texto. No se
+    detiene al primer fallo.
     """
     resultados = []
     total = len(mensajes)
@@ -456,7 +466,8 @@ def enviar_mensajes(mensajes, credenciales, pausa=1.1):
                 )
                 # Si el fallo es un 429 que superó el tope de espera, no
                 # lanzamos fallback_texto encima contra la API bloqueada.
-                if not obligatoria or "429" in texto_error:
+                tiene_respaldo = obligatoria or mensaje.get("respaldo_texto")
+                if not tiene_respaldo or "429" in texto_error:
                     resultado = _resultado(
                         mensaje,
                         False,

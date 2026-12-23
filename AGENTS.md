@@ -18,7 +18,7 @@ Bot personal de noticias en Python 3.12 (Windows, PowerShell) que manda boletine
 - Contrato en `secciones/__init__.py`; ejemplo de referencia en `secciones/tiempo.py`; utilidades en `secciones/comun.py`; motor en `motor_secciones.py` (las descubre solo).
 - Cada sección: `ID`, `TITULO`, `DESCRIPCION`, `MOMENTOS` (`manana`/`tarde`/`noche`), `ORDEN`, `DIAS_SEMANA` opcional y `generar(ctx)`, que devuelve `None` o `{"texto", "avisos", "imagen"?, "encuestas"?}` y nunca lanza excepciones.
 - Escapa todo texto externo (`comun.escapar`) y los enlaces (`comun.enlace`). Datos estáticos en `datos_estaticos/<id>.json`, originales o de dominio público.
-- Test obligatorio `test_seccion_<id>.py`, sin red (ctx falso).
+- Test obligatorio `test_seccion_<id>.py`, sin red (ctx falso). Si usa el reloj real, sus fechas deben calcularse desde hoy: el workflow ejecuta los tests antes de enviar y uno que caduque deja sin boletín.
 - Prueba real: `python noticias.py --solo-secciones --secciones <id> --telegram-simular --momento manana`.
 
 ## Memoria del proyecto

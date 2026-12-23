@@ -81,7 +81,7 @@ class TestCarburantes(unittest.TestCase):
         texto = carburantes.generar(ctx)["texto"]
         self.assertTrue(pedidas[0].endswith("/FiltroProvincia/08"))
         self.assertIn("getafe ·", texto)
-        self.assertIn("(1 gasolineras)", texto)
+        self.assertIn("(1 gasolinera)", texto)
         self.assertNotIn("Repsol", texto)
 
     def test_provincia_invalida_usa_madrid(self):

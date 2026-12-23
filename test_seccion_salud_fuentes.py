@@ -98,7 +98,14 @@ class PruebasSaludFuentes(unittest.TestCase):
         self.assertFalse(seccion.es_de_google_news({"clave_enlace": "http://[malo"}))
 
     def test_ahora_raro_usa_el_reloj(self):
-        registro = {"noticias": [entrada("Callada", d) for d in (15, 16, 17)]}
+        # Aquí la sección usa el reloj de verdad, así que las fechas también
+        # deben partir de él. Con las de AHORA, el test caducaba a los 90 días
+        # (DIAS_OLVIDO) y el workflow habría dejado de enviar el boletín.
+        reloj = datetime.now(timezone.utc)
+        registro = {"noticias": [
+            dict(entrada("Callada", 0), visto=(reloj - timedelta(days=d)).isoformat())
+            for d in (15, 16, 17)
+        ]}
         for raro in (None, "ayer", datetime(1, 1, 1)):
             contexto = ctx(None, registro)
             contexto["ahora"] = raro

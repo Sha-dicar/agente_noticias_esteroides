@@ -251,6 +251,11 @@ def _migrar_estado(datos):
                     r for r in semana["resultados"] if isinstance(r, dict)
                 ],
             }
+        adelantados = datos.get("resultados_adelantados")
+        if isinstance(adelantados, list):
+            estado["resultados_adelantados"] = [
+                r for r in adelantados if isinstance(r, dict)
+            ]
         cerradas = datos.get("cerradas_ids")
         if isinstance(cerradas, list):
             estado["cerradas_ids"] = [
@@ -277,22 +282,27 @@ def _renombrar_corrupto(ruta):
     return destino
 
 
-def cargar(ruta=RUTA_POR_DEFECTO):
-    """Lee y migra/valida el estado. Si falta o está roto, empieza de cero."""
+def cargar(ruta=RUTA_POR_DEFECTO, apartar_corrupto=True):
+    """Lee y migra/valida el estado. Si falta o está roto, empieza de cero.
+
+    Un archivo roto se renombra para conservarlo, salvo con
+    `apartar_corrupto=False` (simulaciones y --no-guardar, que no deben tocar
+    el disco).
+    """
     try:
         with open(ruta, encoding="utf-8") as archivo:
             datos = json.load(archivo)
     except FileNotFoundError:
         return estado_vacio(), None
     except (OSError, ValueError) as error:
-        respaldo = _renombrar_corrupto(ruta)
+        respaldo = _renombrar_corrupto(ruta) if apartar_corrupto else None
         nota = f" (copia en '{respaldo}')" if respaldo else ""
         return (
             estado_vacio(),
             f"Porra: no se pudo leer '{ruta}' ({error}){nota}; se empieza de cero",
         )
     if not isinstance(datos, dict) or not isinstance(datos.get("pendientes"), list):
-        respaldo = _renombrar_corrupto(ruta)
+        respaldo = _renombrar_corrupto(ruta) if apartar_corrupto else None
         nota = f" (copia en '{respaldo}')" if respaldo else ""
         return (
             estado_vacio(),
@@ -430,8 +440,7 @@ def _partidos_espn(liga, dias, descargar, cache=None):
     """
     if cache is None:
         cache = {}
-    partidos = []
-    vistos = set()
+    partidos = {}
     ultimo_error = None
     for dia in dias:
         clave_cache = (liga, dia.isoformat())
@@ -447,10 +456,14 @@ def _partidos_espn(liga, dias, descargar, cache=None):
             ultimo_error = error
             continue
         for partido in lista or []:
-            if partido["id"] not in vistos:
-                vistos.add(partido["id"])
-                partidos.append(partido)
-    return partidos, ultimo_error
+            # Un aplazado puede salir en su fecha original (sin jugar) y en la
+            # nueva (terminado): vale el que tiene el resultado.
+            anterior = partidos.get(partido["id"])
+            if anterior is None or (
+                partido.get("terminado") and not anterior.get("terminado")
+            ):
+                partidos[partido["id"]] = partido
+    return list(partidos.values()), ultimo_error
 
 
 def partidos_de_la_semana(hoy, descargar=resultados.descargar_json):
@@ -463,6 +476,8 @@ def partidos_de_la_semana(hoy, descargar=resultados.descargar_json):
     3. Resto (todos los de Champions + Real Madrid en LaLiga y Copa del Rey)
     """
     _lunes, domingo = rango_semana(hoy)
+    ahora = datetime.datetime.now(datetime.timezone.utc)
+    es_hoy_de_verdad = hoy == ahora.astimezone().date()
     por_tematica = {clave: [] for clave in CLAVES_TEMATICA}
     vistos = set()
     avisos = []
@@ -489,6 +504,10 @@ def partidos_de_la_semana(hoy, descargar=resultados.descargar_json):
                 continue
             dia_partido = partido["fecha"].astimezone().date()
             if not (hoy <= dia_partido <= domingo):
+                continue
+            # La Euroliga no avisa de que un partido está en juego: solo dice
+            # si ha terminado. Por eso se mira si ya ha pasado su hora.
+            if es_hoy_de_verdad and partido["fecha"] <= ahora:
                 continue
             vistos.add(id_pref)
             por_tematica["euroliga"].append(
@@ -589,12 +608,12 @@ def _resultado_real(pendiente, descargar, cache, hoy=None):
     # Fútbol en ESPN, un día cada vez (no admite rangos): el día del partido
     # y el anterior, porque ESPN agrupa por la fecha de Estados Unidos. Si el
     # partido se aplazó a días posteriores dentro de la ventana de 7 días,
-    # probamos también [hoy - 1, hoy] para poder cerrarlo en cuanto se juegue.
-    dias = [fecha_local - datetime.timedelta(days=1), fecha_local]
+    # probamos todos los días hasta hoy: así se encuentra aunque la porra no se
+    # ejecutara justo al día siguiente de jugarse.
+    ultimo_dia = fecha_local
     if hoy is not None and hoy > fecha_local + datetime.timedelta(days=1):
-        for extra in (hoy - datetime.timedelta(days=1), hoy):
-            if extra not in dias:
-                dias.append(extra)
+        ultimo_dia = hoy
+    dias = _dias_espn(fecha_local - datetime.timedelta(days=1), ultimo_dia)
     lista, error = _partidos_espn(pendiente["liga"], dias, descargar, cache)
     id_buscado = _quitar_prefijo(pendiente["id"], "espn-")
     encontrado = None
@@ -656,6 +675,7 @@ def cerrar_pendientes(estado, hoy, cerrar_encuesta, descargar=resultados.descarg
         estado["temporada"] = temporada(hoy)
         estado["acumulado"] = _acumulado_vacio()
         estado["semana_actual"] = None
+        estado["resultados_adelantados"] = []
         estado["cerradas_ids"] = []
 
     cache = {}
@@ -749,8 +769,10 @@ def cerrar_pendientes(estado, hoy, cerrar_encuesta, descargar=resultados.descarg
         _aplicar_contadores(estado["acumulado"]["por_tematica"][tematica], estado_res)
 
         _asegurar_semana_actual(estado, fecha_partido)
+        semana_partido = pendiente.get("semana") or semana_iso(fecha_partido)
         registro_res = {
             "id": pendiente["id"],
+            "semana": semana_partido,
             "tematica": tematica,
             "competicion": pendiente.get("competicion", ""),
             "local": partido["local"],
@@ -760,9 +782,12 @@ def cerrar_pendientes(estado, hoy, cerrar_encuesta, descargar=resultados.descarg
             "estado": estado_res,
             "linea": linea_html,
         }
-        semana_partido = pendiente.get("semana") or semana_iso(fecha_partido)
         if estado["semana_actual"].get("semana") == semana_partido:
             estado["semana_actual"]["resultados"].append(registro_res)
+        else:
+            # El balance anterior sigue sin enviarse: se guarda aparte para no
+            # perderlo cuando por fin empiece su semana.
+            estado.setdefault("resultados_adelantados", []).append(registro_res)
         cerrados.append(registro_res)
         _registrar_cerrada(estado, pendiente["id"])
 

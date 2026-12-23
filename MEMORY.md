@@ -45,11 +45,17 @@ con datos raros y simulación real).
   hechos en Python, minijuego, feed Atom, EPUB semanal, manifest PWA. Sin CDNs;
   CSP estricta con huellas sha256 (sin `unsafe-inline`), JSON escapado. Se
   publica en GitHub Pages desde el workflow (job `web`, no bloquea el envío).
-  (**tests automáticos**, revisión en navegador local; Pages **sin verificar**)
+  (**tests automáticos**, revisión en navegador local; Pages publicada, comprobada el 2026-12-23)
 - Workflow: en ejecuciones programadas `--secciones auto` con el momento sacado
   del cron (07:17 mañana, 15:17 tarde, 23:17 noche); en manual se eligen
   `secciones` y `momento`.
-- Suite: 1.616 tests el 2026-12-22 (`python -B -m unittest discover -q`).
+- Suite: 1.920 tests el 2026-12-23 (`python -B -m unittest discover -q`).
+- Auditoría del 2026-12-23 (tests `test_auditoria_*.py`, validada por otro
+  agente): el quiz usa `correct_option_ids` (Bot API 9.6); un extra roto
+  (resultados, tendencias, efeméride, secciones) no impide enviar las noticias;
+  con `--telegram --no-guardar` la porra no abre encuestas; descargas cortadas y
+  emojis partidos se detectan; `resultados_adelantados` guarda en `porra.json`
+  los partidos cerrados mientras el balance anterior sigue sin enviarse.
 - Limitaciones: carburantes no se pudo comprobar en vivo (la API del Ministerio
   daba HTTP 503); Newtral da 403 (desactivada en bulos); Open Notify es poco
   fiable (espacio_ahora omite esa línea si falla); claves_del_dia aporta poco
@@ -118,7 +124,7 @@ typecheck.
 - **`seguidos.py`** — Valida la clave `seguidos` de `config.json`, normaliza (`normalizar`, también la usa `efemerides.py`), detecta menciones y marca el radar (`marcar_radar`, clave `seguido` en cada noticia que la presentación pinta con ⭐).
 - **`porra.py`** — Porra semanal v2 con 3 temáticas diferenciadas (`euroliga`, `premier`, `resto`): migración automática v1→v2, partidos de la semana (Euroliga + ESPN día a día sin rangos), cierre progresivo con caché local por `(liga, día)` y tolerancia a fallos transitorios de `stopPoll`, mini-resumen diario, balance semanal + acumulado por temática, apertura semanal y simulación. `telegram_envio.py` valida límites UTF-16 en `enviar_encuesta` (`sendPoll`) y `cerrar_encuesta` (`stopPoll`); `noticias.ejecutar_porra` lo orquesta todo.
 - **`cache_feeds.py`** — Caché HTTP condicional (`ETag` / `Last-Modified`, por defecto `datos/cache_feeds.json`, purga a 90 días, guardado atómico). `fuentes.descargar_feed_condicional` envía `If-None-Match`/`If-Modified-Since` y trata `HTTP 304 Not Modified` como sin cambios (0 bytes, 0 parseo XML, 0 errores). Solo cachea feeds directos activos que no dejaron noticias pendientes por tope de fuente o categoría (como `sorpresa`) ni están dormidos, para que las noticias restantes sigan rotando en las ejecuciones de tarde/noche. Se controla con `--cache-feeds` y `--sin-cache` (desactivada con `--sin-historial`; no escribe en `--no-guardar`/`--telegram-simular` ni si falla algún mensaje obligatorio de Telegram). En GitHub Actions se persiste en la rama `historial`.
-- **Pruebas** — 86 archivos `test_*.py` con mocks, sin red ni credenciales reales. `python -B -m unittest discover -q` con `.venv` terminó el 2026-12-22 con 1.616 tests y `OK`. `test_historial_independiente.py` y `test_validacion_independiente.py` los escribieron agentes distintos del autor del código (norma del usuario: antes de cada commit, pruebas nuevas de un agente distinto). Con el `python` global (sin feedparser) fallan los imports.
+- **Pruebas** — 98 archivos `test_*.py` con mocks, sin red ni credenciales reales. `python -B -m unittest discover -q` con `.venv` terminó el 2026-12-23 con 1.920 tests y `OK`. `test_historial_independiente.py` y `test_validacion_independiente.py` los escribieron agentes distintos del autor del código (norma del usuario: antes de cada commit, pruebas nuevas de un agente distinto). Con el `python` global (sin feedparser) fallan los imports.
 - **`docs/decisiones.md`** — Registro de decisiones y notas fechadas.
 - **`datos/`** — Carpeta local ignorada por Git; contiene `historial/` (un archivo por mes), que se crea o actualiza solo al guardar.
 
@@ -310,8 +316,8 @@ real necesita credenciales configuradas fuera del repositorio.
 - El aspecto visual de las fotos enviadas en el móvil no se ha confirmado.
 
 ## 12. Pendientes
-0. Primera producción programada (07:17, run 51080107273): 0 de 47 mensajes, "chat not found" (el token funciona; falla el `TELEGRAM_CHAT_ID` o el bot no está en el canal). Corregir el secreto y comprobar en Telegram real secciones, fotos y quiz. Pages queda desactivado hasta crear `RADAR_WEB_ACTIVA=true` (el repo no tiene plan que lo permita).
-1. Historial: el push a la rama `historial` funciona (commit `8f427ed` del 2026-12-22, solo con `porra.json`), pero aún no se ha guardado ninguna noticia porque no se entrega ninguna (ver 0). Cuando Telegram funcione, confirmar que aparece `datos/historial/2026-12.jsonl` y que no se repiten noticias. El formato mensual está comprobado con **tests automáticos**, un radar real con historial temporal y los scripts del workflow contra una copia local de la rama; en GitHub **sin verificar**.
+0. Los envíos programados funcionan desde el 2026-12-22 por la noche (226 noticias en el historial el 2026-12-23) y Pages está activa. Falta mirar en Telegram cómo se ven secciones, fotos y quiz.
+1. Historial: guardado comprobado en la rama `historial` (`datos/historial/2026-12.jsonl`).
 2. Ajustar límites de volumen para producción (`--max-categoria`, `--dias`; fotos sin límite desde el 2026-11-20: valorar si son demasiados mensajes).
 3. Revisar los canales de YouTube configurados.
 4. Estadísticas de salud de fuentes: hecho como sección `salud_fuentes` (lunes por la mañana).

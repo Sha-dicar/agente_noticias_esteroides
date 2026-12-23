@@ -732,7 +732,7 @@ def generar_extras(registro, secciones, titulos, ahora_local, zona):
     - titulos: {id de categoría: título bonito} del radar.
     - zona: None para usar la zona del sistema (con horario de verano).
     """
-    entradas = web.entradas_historial(registro, ahora_local, DIAS_ESTADISTICAS)
+    entradas = web.entradas_historial(registro, ahora_local, DIAS_ESTADISTICAS, zona)
     # entradas_historial admite hasta un día "en el futuro" (relojes
     # desajustados). Aquí se quitan: si no, saldría un "día récord" de
     # mañana, el total no cuadraría con la gráfica y el EPUB tendría un

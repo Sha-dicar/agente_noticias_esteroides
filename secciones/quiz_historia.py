@@ -42,7 +42,7 @@ PATRON_ANIO = re.compile(r"\b(1\d{3}|20\d{2})\b")
 
 def unidades_utf16(texto):
     """Longitud tal y como la cuenta Telegram (los emojis valen 2)."""
-    return len(texto.encode("utf-16-le")) // 2
+    return len(texto.encode("utf-16-le", errors="surrogatepass")) // 2
 
 
 def recortar_utf16(texto, maximo):

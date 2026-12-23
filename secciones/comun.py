@@ -7,6 +7,7 @@ dependencias raras y los tests puedan sustituir la red con funciones falsas.
 import hashlib
 import html
 import json
+import math
 import os
 import random
 import urllib.parse
@@ -41,7 +42,8 @@ def descargar_texto(url, limite_bytes=LIMITE_BYTES):
     datos, _codigo, motivo = fuentes.descargar_datos(url, limite_bytes=limite_bytes)
     if motivo:
         return None, motivo
-    return datos.decode("utf-8", errors="replace"), None
+    # "utf-8-sig" quita el BOM que anteponen algunas APIs (rompería el JSON).
+    return datos.decode("utf-8-sig", errors="replace"), None
 
 
 def descargar_json(url, limite_bytes=LIMITE_BYTES):
@@ -51,7 +53,7 @@ def descargar_json(url, limite_bytes=LIMITE_BYTES):
         return None, motivo
     try:
         return json.loads(texto), None
-    except ValueError as error:
+    except (ValueError, RecursionError) as error:
         return None, f"JSON inválido: {error}"
 
 
@@ -67,7 +69,10 @@ def url_segura(url):
     url = url.strip()
     if not url or any(c in url for c in ' "<>\\\n\r\t'):
         return None
-    partes = urllib.parse.urlsplit(url)
+    try:
+        partes = urllib.parse.urlsplit(url)
+    except ValueError:  # por ejemplo "https://[roto"
+        return None
     if partes.scheme not in ("http", "https") or not partes.netloc:
         return None
     return url
@@ -122,11 +127,30 @@ def cargar_estatico(nombre):
         return None, f"no se pudo leer {nombre}: {error}"
 
 
+def numero_finito(valor):
+    """Convierte a float, o None si no es un número utilizable (texto, NaN...)."""
+    if isinstance(valor, bool):
+        return None
+    try:
+        valor = float(valor)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return valor if math.isfinite(valor) else None
+
+
+def cantidad_con_nombre(cantidad, singular, plural):
+    """'1 año' o '3 años'."""
+    return f"{cantidad} {singular if cantidad == 1 else plural}"
+
+
 def numero(valor, decimales=0):
     """Formatea un número al estilo español: 1.234,5."""
     try:
         valor = float(valor)
     except (TypeError, ValueError):
         return "?"
-    texto = f"{valor:,.{decimales}f}"
+    if not math.isfinite(valor):  # NaN o infinito
+        return "?"
+    # "+ 0.0" convierte el "-0" que deja el redondeo en un "0" normal.
+    texto = f"{round(valor, decimales) + 0.0:,.{decimales}f}"
     return texto.replace(",", "X").replace(".", ",").replace("X", ".")
