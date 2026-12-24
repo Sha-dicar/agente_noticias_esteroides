@@ -1,7 +1,7 @@
 {
   "version": 2,
   "temporada": "2026-27",
-  "ultima_semana_abierta": null,
+  "ultima_semana_abierta": "2026-W52",
   "acumulado": {
     "global": {
       "aciertos": 0,
@@ -201,6 +201,24 @@
         "Gana Crystal Palace",
         "Empate",
         "Gana Arsenal"
+      ]
+    },
+    {
+      "message_id": 360,
+      "id": "espn-401879195",
+      "tematica": "premier",
+      "tipo_deporte": "futbol",
+      "liga": "eng.1",
+      "competicion": "Premier League",
+      "semana": "2026-W52",
+      "fecha_utc": "2026-12-27T16:30:00Z",
+      "fecha_local": "2026-12-27",
+      "local": "Manchester United",
+      "visitante": "Nottingham Forest",
+      "opciones": [
+        "Gana Manchester United",
+        "Empate",
+        "Gana Nottingham Forest"
       ]
     }
   ],
