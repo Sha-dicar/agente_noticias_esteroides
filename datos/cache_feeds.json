@@ -4,19 +4,19 @@
     "https://blog.crossjoin.co.uk/feed/": {
       "etag": "\"456b170a4bf720571787e091464ffbd6\"",
       "last_modified": "Sun, 20 Dec 2026 17:32:13 GMT",
-      "visto": "2026-12-26T00:35:36.475903+00:00",
+      "visto": "2026-12-26T06:40:19.451546+00:00",
       "dias": 2
     },
     "https://www.sqlbi.com/feed/": {
-      "etag": "\"5d4f6533ad49788b86e2baee5ecc0961\"",
+      "etag": "\"4cd7aafbe64531333caf74610f5f3dfb\"",
       "last_modified": null,
-      "visto": "2026-12-26T00:35:36.475928+00:00",
+      "visto": "2026-12-26T06:40:19.451562+00:00",
       "dias": 2
     },
     "https://www.migueltroyano.com/feed/": {
       "etag": "\"01a5bf32e14c23125f2b2c82095f751e\"",
       "last_modified": "Mon, 21 Dec 2026 14:23:06 GMT",
-      "visto": "2026-12-26T00:35:36.475947+00:00",
+      "visto": "2026-12-26T06:40:19.451578+00:00",
       "dias": 2
     },
     "https://losdatoscomoherramienta.blogspot.com/feeds/posts/default?alt=rss": {
@@ -27,49 +27,49 @@
     "https://www.monicamesa.es/feed/": {
       "etag": "\"e887c1bc3962c317876e496fd5250ae7\"",
       "last_modified": "Wed, 23 Dec 2026 07:00:00 GMT",
-      "visto": "2026-12-26T00:35:36.475953+00:00",
+      "visto": "2026-12-26T06:40:19.451585+00:00",
       "dias": 2
     },
     "https://www.fourmoo.com/feed": {
       "etag": "W/\"ae971f20c947fc500c72dd808ff52015\"",
       "last_modified": "Thu, 03 Dec 2026 21:59:29 GMT",
-      "visto": "2026-12-26T00:35:36.475957+00:00",
+      "visto": "2026-12-26T06:40:19.451589+00:00",
       "dias": 2
     },
     "https://databear.com/feed": {
       "etag": null,
       "last_modified": "Wed, 23 Dec 2026 08:52:39 GMT",
-      "visto": "2026-12-26T00:35:36.475961+00:00",
+      "visto": "2026-12-26T06:40:19.451593+00:00",
       "dias": 2
     },
     "https://dax.tips/feed/": {
       "etag": "\"1006a5f49b3dab6595837c5d57af17e1\"",
       "last_modified": "Thu, 05 Nov 2026 00:29:35 GMT",
-      "visto": "2026-12-26T00:35:36.475965+00:00",
+      "visto": "2026-12-26T06:40:19.451598+00:00",
       "dias": 2
     },
     "https://deepmind.google/blog/rss.xml": {
-      "etag": "\"W9-MTw\"",
+      "etag": "\"7jaJ2A\"",
       "last_modified": null,
-      "visto": "2026-12-26T00:35:36.475975+00:00",
+      "visto": "2026-12-26T06:40:19.451608+00:00",
       "dias": 2
     },
     "https://www.noahpinion.blog/feed": {
-      "etag": "W/\"d9da0-VXoUxJpjZWbHDpAV8kCzVDCiT1U\"",
+      "etag": "W/\"d9da0-JWryN0grWl2G+A0kKMO0b5zKj8E\"",
       "last_modified": null,
-      "visto": "2026-12-26T00:35:36.475990+00:00",
+      "visto": "2026-12-26T06:40:19.451624+00:00",
       "dias": 2
     },
     "https://www.anaitgames.com/feed": {
       "etag": "\"6b2ecb3e-16323\"",
       "last_modified": "Fri, 25 Dec 2026 19:59:58 GMT",
-      "visto": "2026-12-26T00:35:36.476015+00:00",
+      "visto": "2026-12-26T06:40:19.451650+00:00",
       "dias": 2
     },
     "https://huggingface.co/blog/feed.xml": {
       "etag": "W/\"7ab6-uNwIQk9yXLaP4w7f+q0san3cZSQ\"",
       "last_modified": null,
-      "visto": "2026-12-26T00:35:36.475971+00:00",
+      "visto": "2026-12-26T06:40:19.451604+00:00",
       "dias": 2
     },
     "https://www.eurogamer.es/feed": {
@@ -81,61 +81,67 @@
     "https://arstechnica.com/ai/feed/": {
       "etag": "\"c8187fbab6f211331af72e9c2f3d06c9\"",
       "last_modified": "Fri, 25 Dec 2026 11:00:28 GMT",
-      "visto": "2026-12-26T00:35:36.475979+00:00",
+      "visto": "2026-12-26T06:40:19.451612+00:00",
       "dias": 2
     },
     "https://github.com/anomalyco/opencode/releases.atom": {
       "etag": "W/\"b7e2f79d36d89789057cd385ab198b84\"",
       "last_modified": null,
-      "visto": "2026-12-26T00:35:36.475987+00:00",
+      "visto": "2026-12-26T06:40:19.451620+00:00",
       "dias": 2
     },
     "https://simonwillison.net/atom/everything/": {
       "etag": null,
-      "last_modified": "Fri, 25 Dec 2026 15:45:33 GMT",
-      "visto": "2026-12-26T00:35:36.475983+00:00",
+      "last_modified": "Sat, 26 Dec 2026 05:10:47 GMT",
+      "visto": "2026-12-26T06:40:19.451616+00:00",
       "dias": 2
     },
     "https://feeds.elpais.com/mrss-s/pages/ep/site/elpais.com/section/ciencia/portada": {
-      "etag": "W/\"56c3-RPwxYBz9S1wAItLF3ogISkfMy4U\"",
+      "etag": "W/\"56c3-ckn/kVTqA+1/fho/j2lM6v8I1kk\"",
       "last_modified": null,
-      "visto": "2026-12-26T00:35:36.476006+00:00",
+      "visto": "2026-12-26T06:40:19.451638+00:00",
       "dias": 2
     },
     "https://www.gigantes.com/feed/": {
       "etag": "\"24b4c931658c77ca9a1f5a1ebae1d8d6\"",
       "last_modified": "Sat, 26 Dec 2026 00:01:19 GMT",
-      "visto": "2026-12-26T00:35:36.476011+00:00",
+      "visto": "2026-12-26T06:40:19.451643+00:00",
       "dias": 2
     },
     "https://www.microsiervos.com/index.xml": {
       "etag": "W/\"10905-6637d9143d3fb-gzip\"",
       "last_modified": "Fri, 25 Dec 2026 23:20:19 GMT",
-      "visto": "2026-12-26T00:35:36.476019+00:00",
+      "visto": "2026-12-26T06:40:19.451655+00:00",
       "dias": 2
     },
     "https://www.labrujulaverde.com/feed": {
       "etag": null,
       "last_modified": "Thu, 24 Dec 2026 16:26:29 GMT",
-      "visto": "2026-12-26T00:35:36.476022+00:00",
+      "visto": "2026-12-26T06:40:19.451659+00:00",
       "dias": 2
     },
     "https://feeds.arstechnica.com/arstechnica/index": {
       "etag": "\"c8187fbab6f211331af72e9c2f3d06c9\"",
       "last_modified": "Fri, 25 Dec 2026 11:00:28 GMT",
-      "visto": "2026-12-26T00:35:36.476000+00:00",
+      "visto": "2026-12-26T06:40:19.451631+00:00",
       "dias": 2
     },
     "https://www.quantamagazine.org/feed/": {
-      "etag": "W/\"3452f8a223b3a7a02f2e8f0e7cf516ce-gzip\"",
+      "etag": "\"3452f8a223b3a7a02f2e8f0e7cf516ce-gzip\"",
       "last_modified": "Wed, 23 Dec 2026 15:46:16 GMT",
-      "visto": "2026-12-26T00:35:36.476026+00:00",
+      "visto": "2026-12-26T06:40:19.451662+00:00",
       "dias": 2
     },
     "https://www.nasa.gov/feed/": {
-      "etag": "\"b8d1065040be4bd7f4cfd4c3f5e0e290\"",
-      "last_modified": "Fri, 25 Dec 2026 05:40:33 GMT",
-      "visto": "2026-12-26T00:35:36.476029+00:00",
+      "etag": "\"08c66d9ec469c555c7cc29ac756064a1\"",
+      "last_modified": "Sat, 26 Dec 2026 05:40:14 GMT",
+      "visto": "2026-12-26T06:40:19.451665+00:00",
+      "dias": 2
+    },
+    "https://www.nbamaniacs.com/feed/": {
+      "etag": "\"1f5cc07846b15f3267863ad58adb390d\"",
+      "last_modified": "Fri, 25 Dec 2026 23:39:39 GMT",
+      "visto": "2026-12-26T06:40:19.451646+00:00",
       "dias": 2
     }
   }
