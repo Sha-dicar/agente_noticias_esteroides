@@ -6,7 +6,7 @@
     "global": {
       "aciertos": 0,
       "fallos": 0,
-      "no_votados": 0,
+      "no_votados": 7,
       "racha_actual": 0,
       "mejor_racha": 0
     },
@@ -21,7 +21,7 @@
       "premier": {
         "aciertos": 0,
         "fallos": 0,
-        "no_votados": 0,
+        "no_votados": 7,
         "racha_actual": 0,
         "mejor_racha": 0
       },
@@ -38,135 +38,94 @@
     "semana": "2026-W52",
     "inicio": "2026-12-21",
     "fin": "2026-12-27",
-    "resultados": []
+    "resultados": [
+      {
+        "id": "espn-401878737",
+        "semana": "2026-W52",
+        "tematica": "premier",
+        "competicion": "Premier League",
+        "local": "Aston Villa",
+        "visitante": "Leeds United",
+        "marcador": "2-0",
+        "voto": null,
+        "estado": "no_votado",
+        "linea": "Aston Villa 2-0 Leeds United · no votaste"
+      },
+      {
+        "id": "espn-401879197",
+        "semana": "2026-W52",
+        "tematica": "premier",
+        "competicion": "Premier League",
+        "local": "Everton",
+        "visitante": "Sunderland",
+        "marcador": "0-2",
+        "voto": null,
+        "estado": "no_votado",
+        "linea": "Everton 0-2 Sunderland · no votaste"
+      },
+      {
+        "id": "espn-401878734",
+        "semana": "2026-W52",
+        "tematica": "premier",
+        "competicion": "Premier League",
+        "local": "Fulham",
+        "visitante": "Brighton & Hove Albion",
+        "marcador": "0-4",
+        "voto": null,
+        "estado": "no_votado",
+        "linea": "Fulham 0-4 Brighton &amp; Hove Albion · no votaste"
+      },
+      {
+        "id": "espn-401879196",
+        "semana": "2026-W52",
+        "tematica": "premier",
+        "competicion": "Premier League",
+        "local": "Ipswich Town",
+        "visitante": "Brentford",
+        "marcador": "0-0",
+        "voto": null,
+        "estado": "no_votado",
+        "linea": "Ipswich Town 0-0 Brentford · no votaste"
+      },
+      {
+        "id": "espn-401878731",
+        "semana": "2026-W52",
+        "tematica": "premier",
+        "competicion": "Premier League",
+        "local": "Tottenham Hotspur",
+        "visitante": "AFC Bournemouth",
+        "marcador": "1-0",
+        "voto": null,
+        "estado": "no_votado",
+        "linea": "Tottenham Hotspur 1-0 AFC Bournemouth · no votaste"
+      },
+      {
+        "id": "espn-401878733",
+        "semana": "2026-W52",
+        "tematica": "premier",
+        "competicion": "Premier League",
+        "local": "Hull City",
+        "visitante": "Liverpool",
+        "marcador": "1-1",
+        "voto": null,
+        "estado": "no_votado",
+        "linea": "Hull City 1-1 Liverpool · no votaste"
+      },
+      {
+        "id": "espn-401878732",
+        "semana": "2026-W52",
+        "tematica": "premier",
+        "competicion": "Premier League",
+        "local": "Newcastle United",
+        "visitante": "Manchester City",
+        "marcador": "1-2",
+        "voto": null,
+        "estado": "no_votado",
+        "linea": "Newcastle United 1-2 Manchester City · no votaste"
+      }
+    ]
   },
   "pendientes": [
-    {
-      "message_id": 274,
-      "id": "espn-401878737",
-      "tematica": "premier",
-      "tipo_deporte": "futbol",
-      "liga": "eng.1",
-      "competicion": "Premier League",
-      "semana": "2026-W52",
-      "fecha_utc": "2026-12-26T12:30:00Z",
-      "fecha_local": "2026-12-26",
-      "local": "Aston Villa",
-      "visitante": "Leeds United",
-      "opciones": [
-        "Gana Aston Villa",
-        "Empate",
-        "Gana Leeds United"
-      ]
-    },
-    {
-      "message_id": 275,
-      "id": "espn-401879197",
-      "tematica": "premier",
-      "tipo_deporte": "futbol",
-      "liga": "eng.1",
-      "competicion": "Premier League",
-      "semana": "2026-W52",
-      "fecha_utc": "2026-12-26T15:00:00Z",
-      "fecha_local": "2026-12-26",
-      "local": "Everton",
-      "visitante": "Sunderland",
-      "opciones": [
-        "Gana Everton",
-        "Empate",
-        "Gana Sunderland"
-      ]
-    },
-    {
-      "message_id": 276,
-      "id": "espn-401878734",
-      "tematica": "premier",
-      "tipo_deporte": "futbol",
-      "liga": "eng.1",
-      "competicion": "Premier League",
-      "semana": "2026-W52",
-      "fecha_utc": "2026-12-26T15:00:00Z",
-      "fecha_local": "2026-12-26",
-      "local": "Fulham",
-      "visitante": "Brighton & Hove Albion",
-      "opciones": [
-        "Gana Fulham",
-        "Empate",
-        "Gana Brighton & Hove Albion"
-      ]
-    },
-    {
-      "message_id": 277,
-      "id": "espn-401879196",
-      "tematica": "premier",
-      "tipo_deporte": "futbol",
-      "liga": "eng.1",
-      "competicion": "Premier League",
-      "semana": "2026-W52",
-      "fecha_utc": "2026-12-26T15:00:00Z",
-      "fecha_local": "2026-12-26",
-      "local": "Ipswich Town",
-      "visitante": "Brentford",
-      "opciones": [
-        "Gana Ipswich Town",
-        "Empate",
-        "Gana Brentford"
-      ]
-    },
-    {
-      "message_id": 278,
-      "id": "espn-401878731",
-      "tematica": "premier",
-      "tipo_deporte": "futbol",
-      "liga": "eng.1",
-      "competicion": "Premier League",
-      "semana": "2026-W52",
-      "fecha_utc": "2026-12-26T15:00:00Z",
-      "fecha_local": "2026-12-26",
-      "local": "Tottenham Hotspur",
-      "visitante": "AFC Bournemouth",
-      "opciones": [
-        "Gana Tottenham Hotspur",
-        "Empate",
-        "Gana AFC Bournemouth"
-      ]
-    },
-    {
-      "message_id": 279,
-      "id": "espn-401878733",
-      "tematica": "premier",
-      "tipo_deporte": "futbol",
-      "liga": "eng.1",
-      "competicion": "Premier League",
-      "semana": "2026-W52",
-      "fecha_utc": "2026-12-26T17:30:00Z",
-      "fecha_local": "2026-12-26",
-      "local": "Hull City",
-      "visitante": "Liverpool",
-      "opciones": [
-        "Gana Hull City",
-        "Empate",
-        "Gana Liverpool"
-      ]
-    },
-    {
-      "message_id": 280,
-      "id": "espn-401878732",
-      "tematica": "premier",
-      "tipo_deporte": "futbol",
-      "liga": "eng.1",
-      "competicion": "Premier League",
-      "semana": "2026-W52",
-      "fecha_utc": "2026-12-26T20:00:00Z",
-      "fecha_local": "2026-12-26",
-      "local": "Newcastle United",
-      "visitante": "Manchester City",
-      "opciones": [
-        "Gana Newcastle United",
-        "Empate",
-        "Gana Manchester City"
-      ]
-    },
     {
       "message_id": 281,
       "id": "espn-401878736",
@@ -222,5 +181,13 @@
       ]
     }
   ],
-  "cerradas_ids": []
+  "cerradas_ids": [
+    "espn-401878737",
+    "espn-401879197",
+    "espn-401878734",
+    "espn-401879196",
+    "espn-401878731",
+    "espn-401878733",
+    "espn-401878732"
+  ]
 }
