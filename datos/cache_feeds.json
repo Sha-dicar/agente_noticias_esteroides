@@ -4,103 +4,109 @@
     "https://blog.crossjoin.co.uk/feed/": {
       "etag": "\"aa6c4ff7c51939b407060ed860c96d85\"",
       "last_modified": "Sun, 27 Dec 2026 16:19:01 GMT",
-      "visto": "2026-12-28T21:27:53.494300+00:00",
+      "visto": "2026-12-29T12:12:39.790868+00:00",
       "dias": 2
     },
     "https://www.sqlbi.com/feed/": {
-      "etag": "\"e39ac66b53217e42d33891bc5d1a37ae\"",
-      "last_modified": "Mon, 28 Dec 2026 11:08:59 GMT",
-      "visto": "2026-12-28T21:27:53.494324+00:00",
+      "etag": "\"3c5aa2576b6f9c6733870f6b8f4239ce\"",
+      "last_modified": null,
+      "visto": "2026-12-29T12:12:39.790889+00:00",
       "dias": 2
     },
     "https://www.migueltroyano.com/feed/": {
       "etag": "\"01a5bf32e14c23125f2b2c82095f751e\"",
       "last_modified": "Mon, 21 Dec 2026 14:23:06 GMT",
-      "visto": "2026-12-28T21:27:53.494346+00:00",
+      "visto": "2026-12-29T12:12:39.790906+00:00",
       "dias": 2
     },
     "https://losdatoscomoherramienta.blogspot.com/feeds/posts/default?alt=rss": {
       "etag": null,
       "last_modified": "Mon, 28 Dec 2026 06:00:00 GMT",
-      "visto": "2026-12-28T21:27:53.494349+00:00",
+      "visto": "2026-12-29T12:12:39.790910+00:00",
       "dias": 2
     },
     "https://www.monicamesa.es/feed/": {
       "etag": "\"e887c1bc3962c317876e496fd5250ae7\"",
       "last_modified": "Wed, 23 Dec 2026 07:00:00 GMT",
-      "visto": "2026-12-28T21:27:53.494352+00:00",
+      "visto": "2026-12-29T12:12:39.790913+00:00",
       "dias": 2
     },
     "https://www.fourmoo.com/feed": {
       "etag": "W/\"ae971f20c947fc500c72dd808ff52015\"",
       "last_modified": "Thu, 03 Dec 2026 21:59:29 GMT",
-      "visto": "2026-12-28T21:27:53.494356+00:00",
+      "visto": "2026-12-29T12:12:39.790915+00:00",
       "dias": 2
     },
     "https://databear.com/feed": {
       "etag": null,
-      "last_modified": "Wed, 23 Dec 2026 08:52:39 GMT",
-      "visto": "2026-12-28T21:27:53.494359+00:00",
+      "last_modified": "Tue, 29 Dec 2026 08:39:22 GMT",
+      "visto": "2026-12-29T12:12:39.790919+00:00",
       "dias": 2
     },
     "https://dax.tips/feed/": {
       "etag": "\"1006a5f49b3dab6595837c5d57af17e1\"",
       "last_modified": "Thu, 05 Nov 2026 00:29:35 GMT",
-      "visto": "2026-12-28T21:27:53.494362+00:00",
+      "visto": "2026-12-29T12:12:39.790921+00:00",
       "dias": 2
     },
     "https://deepmind.google/blog/rss.xml": {
-      "etag": "\"Dm-ltw\"",
+      "etag": "\"ML9Mmg\"",
       "last_modified": null,
-      "visto": "2026-12-28T21:27:53.494371+00:00",
+      "visto": "2026-12-29T12:12:39.790929+00:00",
       "dias": 2
     },
     "https://www.noahpinion.blog/feed": {
-      "etag": "W/\"d8b4c-rLrMgxM0NbdoEIM7dd/N4qSpE3Y\"",
+      "etag": "W/\"dacc7-MZ8GBgeo6p6e8ehANUU609L+74s\"",
       "last_modified": null,
-      "visto": "2026-12-28T21:27:53.494385+00:00",
+      "visto": "2026-12-29T12:12:39.790940+00:00",
       "dias": 2
     },
     "https://www.anaitgames.com/feed": {
       "etag": "\"6b32c709-2bde5\"",
       "last_modified": "Mon, 28 Dec 2026 20:31:05 GMT",
-      "visto": "2026-12-28T21:27:53.494403+00:00",
+      "visto": "2026-12-29T12:12:39.790954+00:00",
       "dias": 2
     },
     "https://huggingface.co/blog/feed.xml": {
       "etag": "W/\"7ab6-uNwIQk9yXLaP4w7f+q0san3cZSQ\"",
       "last_modified": null,
-      "visto": "2026-12-28T21:27:53.494368+00:00",
+      "visto": "2026-12-29T12:12:39.790926+00:00",
       "dias": 2
     },
     "https://arstechnica.com/ai/feed/": {
-      "etag": "\"f4214f1e4e03e6934adf5cd05a6fd207\"",
-      "last_modified": "Mon, 28 Dec 2026 21:06:04 GMT",
-      "visto": "2026-12-28T21:27:53.494375+00:00",
+      "etag": "\"9157ccebe21bb7b937b4b0f4738a6c51\"",
+      "last_modified": "Tue, 29 Dec 2026 12:00:15 GMT",
+      "visto": "2026-12-29T12:12:39.790932+00:00",
       "dias": 2
     },
     "https://github.com/anomalyco/opencode/releases.atom": {
-      "etag": "W/\"4599e2f6887dea1617a98693b0b5d4e0\"",
+      "etag": "W/\"11283a2467ca707c91156d0acb8825b1\"",
       "last_modified": null,
-      "visto": "2026-12-28T21:27:53.494382+00:00",
+      "visto": "2026-12-29T12:12:39.790938+00:00",
       "dias": 2
     },
     "https://www.quantamagazine.org/feed/": {
-      "etag": "W/\"948f59a1a13ea8545b415f7e3f20cdb8-gzip\"",
+      "etag": "\"948f59a1a13ea8545b415f7e3f20cdb8-gzip\"",
       "last_modified": "Mon, 28 Dec 2026 14:00:45 GMT",
-      "visto": "2026-12-28T21:27:53.494408+00:00",
+      "visto": "2026-12-29T12:12:39.790959+00:00",
       "dias": 2
     },
     "https://fernandopullutasig.com/feed/": {
       "etag": "\"b4303d7686bca6a625ca658c8c60b1d3\"",
       "last_modified": "Sun, 27 Dec 2026 00:00:00 GMT",
-      "visto": "2026-12-28T21:27:53.494341+00:00",
+      "visto": "2026-12-29T12:12:39.790902+00:00",
       "dias": 2
     },
     "https://simonwillison.net/atom/everything/": {
       "etag": null,
       "last_modified": "Sun, 27 Dec 2026 12:25:25 GMT",
-      "visto": "2026-12-28T21:27:53.494378+00:00",
+      "visto": "2026-12-29T12:12:39.790935+00:00",
+      "dias": 2
+    },
+    "https://www.eurogamer.es/feed": {
+      "etag": null,
+      "last_modified": "Mon, 28 Dec 2026 17:49:00 GMT",
+      "visto": "2026-12-29T12:12:39.790952+00:00",
       "dias": 2
     }
   }
