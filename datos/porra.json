@@ -5,7 +5,7 @@
   "acumulado": {
     "global": {
       "aciertos": 0,
-      "fallos": 1,
+      "fallos": 5,
       "no_votados": 9,
       "racha_actual": 0,
       "mejor_racha": 0
@@ -13,14 +13,14 @@
     "por_tematica": {
       "euroliga": {
         "aciertos": 0,
-        "fallos": 0,
+        "fallos": 1,
         "no_votados": 0,
         "racha_actual": 0,
         "mejor_racha": 0
       },
       "premier": {
         "aciertos": 0,
-        "fallos": 1,
+        "fallos": 4,
         "no_votados": 9,
         "racha_actual": 0,
         "mejor_racha": 0
@@ -38,80 +38,58 @@
     "semana": "2026-W53",
     "inicio": "2026-12-28",
     "fin": "2027-01-03",
-    "resultados": []
+    "resultados": [
+      {
+        "id": "euro-195",
+        "semana": "2026-W53",
+        "tematica": "euroliga",
+        "competicion": "Euroliga",
+        "local": "Real Madrid",
+        "visitante": "Dubai",
+        "marcador": "88-102",
+        "voto": "Gana Real Madrid",
+        "estado": "fallo",
+        "linea": "Real Madrid 88-102 Dubai · Gana Real Madrid ❌"
+      },
+      {
+        "id": "espn-401879190",
+        "semana": "2026-W53",
+        "tematica": "premier",
+        "competicion": "Premier League",
+        "local": "Hull City",
+        "visitante": "Leeds United",
+        "marcador": "0-5",
+        "voto": "Gana Hull City",
+        "estado": "fallo",
+        "linea": "Hull City 0-5 Leeds United · Gana Hull City ❌"
+      },
+      {
+        "id": "espn-401879186",
+        "semana": "2026-W53",
+        "tematica": "premier",
+        "competicion": "Premier League",
+        "local": "Tottenham Hotspur",
+        "visitante": "Brighton & Hove Albion",
+        "marcador": "1-1",
+        "voto": "Gana Tottenham Hotspur",
+        "estado": "fallo",
+        "linea": "Tottenham Hotspur 1-1 Brighton &amp; Hove Albion · Gana Tottenham Hotspur ❌"
+      },
+      {
+        "id": "espn-401879192",
+        "semana": "2026-W53",
+        "tematica": "premier",
+        "competicion": "Premier League",
+        "local": "Everton",
+        "visitante": "Manchester City",
+        "marcador": "0-0",
+        "voto": "Gana Manchester City",
+        "estado": "fallo",
+        "linea": "Everton 0-0 Manchester City · Gana Manchester City ❌"
+      }
+    ]
   },
   "pendientes": [
-    {
-      "message_id": 759,
-      "id": "euro-195",
-      "tematica": "euroliga",
-      "tipo_deporte": "baloncesto",
-      "liga": "euroliga",
-      "competicion": "Euroliga",
-      "semana": "2026-W53",
-      "fecha_utc": "2026-12-29T20:00:00Z",
-      "fecha_local": "2026-12-29",
-      "local": "Real Madrid",
-      "visitante": "Dubai",
-      "opciones": [
-        "Gana Real Madrid",
-        "Gana Dubai"
-      ]
-    },
-    {
-      "message_id": 760,
-      "id": "espn-401879190",
-      "tematica": "premier",
-      "tipo_deporte": "futbol",
-      "liga": "eng.1",
-      "competicion": "Premier League",
-      "semana": "2026-W53",
-      "fecha_utc": "2026-12-29T19:30:00Z",
-      "fecha_local": "2026-12-29",
-      "local": "Hull City",
-      "visitante": "Leeds United",
-      "opciones": [
-        "Gana Hull City",
-        "Empate",
-        "Gana Leeds United"
-      ]
-    },
-    {
-      "message_id": 761,
-      "id": "espn-401879186",
-      "tematica": "premier",
-      "tipo_deporte": "futbol",
-      "liga": "eng.1",
-      "competicion": "Premier League",
-      "semana": "2026-W53",
-      "fecha_utc": "2026-12-29T19:30:00Z",
-      "fecha_local": "2026-12-29",
-      "local": "Tottenham Hotspur",
-      "visitante": "Brighton & Hove Albion",
-      "opciones": [
-        "Gana Tottenham Hotspur",
-        "Empate",
-        "Gana Brighton & Hove Albion"
-      ]
-    },
-    {
-      "message_id": 762,
-      "id": "espn-401879192",
-      "tematica": "premier",
-      "tipo_deporte": "futbol",
-      "liga": "eng.1",
-      "competicion": "Premier League",
-      "semana": "2026-W53",
-      "fecha_utc": "2026-12-29T20:15:00Z",
-      "fecha_local": "2026-12-29",
-      "local": "Everton",
-      "visitante": "Manchester City",
-      "opciones": [
-        "Gana Everton",
-        "Empate",
-        "Gana Manchester City"
-      ]
-    },
     {
       "message_id": 763,
       "id": "espn-401878730",
@@ -447,6 +425,10 @@
     "espn-401878732",
     "espn-401878736",
     "espn-401878735",
-    "espn-401879195"
+    "espn-401879195",
+    "euro-195",
+    "espn-401879190",
+    "espn-401879186",
+    "espn-401879192"
   ]
 }
