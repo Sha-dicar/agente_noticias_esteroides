@@ -4,11 +4,11 @@
   "ultima_semana_abierta": "2026-W53",
   "acumulado": {
     "global": {
-      "aciertos": 0,
-      "fallos": 5,
+      "aciertos": 3,
+      "fallos": 9,
       "no_votados": 9,
-      "racha_actual": 0,
-      "mejor_racha": 0
+      "racha_actual": 2,
+      "mejor_racha": 2
     },
     "por_tematica": {
       "euroliga": {
@@ -19,11 +19,11 @@
         "mejor_racha": 0
       },
       "premier": {
-        "aciertos": 0,
-        "fallos": 4,
+        "aciertos": 3,
+        "fallos": 8,
         "no_votados": 9,
-        "racha_actual": 0,
-        "mejor_racha": 0
+        "racha_actual": 2,
+        "mejor_racha": 2
       },
       "resto": {
         "aciertos": 0,
@@ -86,136 +86,94 @@
         "voto": "Gana Manchester City",
         "estado": "fallo",
         "linea": "Everton 0-0 Manchester City · Gana Manchester City ❌"
+      },
+      {
+        "id": "espn-401878730",
+        "semana": "2026-W53",
+        "tematica": "premier",
+        "competicion": "Premier League",
+        "local": "Coventry City",
+        "visitante": "Brentford",
+        "marcador": "1-3",
+        "voto": "Empate",
+        "estado": "fallo",
+        "linea": "Coventry City 1-3 Brentford · Empate ❌"
+      },
+      {
+        "id": "espn-401879193",
+        "semana": "2026-W53",
+        "tematica": "premier",
+        "competicion": "Premier League",
+        "local": "Crystal Palace",
+        "visitante": "AFC Bournemouth",
+        "marcador": "0-2",
+        "voto": "Gana Crystal Palace",
+        "estado": "fallo",
+        "linea": "Crystal Palace 0-2 AFC Bournemouth · Gana Crystal Palace ❌"
+      },
+      {
+        "id": "espn-401879191",
+        "semana": "2026-W53",
+        "tematica": "premier",
+        "competicion": "Premier League",
+        "local": "Fulham",
+        "visitante": "Arsenal",
+        "marcador": "1-2",
+        "voto": "Gana Arsenal",
+        "estado": "acierto",
+        "linea": "Fulham 1-2 Arsenal · Gana Arsenal ✅"
+      },
+      {
+        "id": "espn-401879188",
+        "semana": "2026-W53",
+        "tematica": "premier",
+        "competicion": "Premier League",
+        "local": "Manchester United",
+        "visitante": "Sunderland",
+        "marcador": "2-0",
+        "voto": "Empate",
+        "estado": "fallo",
+        "linea": "Manchester United 2-0 Sunderland · Empate ❌"
+      },
+      {
+        "id": "espn-401879187",
+        "semana": "2026-W53",
+        "tematica": "premier",
+        "competicion": "Premier League",
+        "local": "Newcastle United",
+        "visitante": "Nottingham Forest",
+        "marcador": "2-2",
+        "voto": "Gana Newcastle United",
+        "estado": "fallo",
+        "linea": "Newcastle United 2-2 Nottingham Forest · Gana Newcastle United ❌"
+      },
+      {
+        "id": "espn-401879194",
+        "semana": "2026-W53",
+        "tematica": "premier",
+        "competicion": "Premier League",
+        "local": "Aston Villa",
+        "visitante": "Liverpool",
+        "marcador": "2-5",
+        "voto": "Gana Liverpool",
+        "estado": "acierto",
+        "linea": "Aston Villa 2-5 Liverpool · Gana Liverpool ✅"
+      },
+      {
+        "id": "espn-401879189",
+        "semana": "2026-W53",
+        "tematica": "premier",
+        "competicion": "Premier League",
+        "local": "Ipswich Town",
+        "visitante": "Chelsea",
+        "marcador": "0-4",
+        "voto": "Gana Chelsea",
+        "estado": "acierto",
+        "linea": "Ipswich Town 0-4 Chelsea · Gana Chelsea ✅"
       }
     ]
   },
   "pendientes": [
-    {
-      "message_id": 763,
-      "id": "espn-401878730",
-      "tematica": "premier",
-      "tipo_deporte": "futbol",
-      "liga": "eng.1",
-      "competicion": "Premier League",
-      "semana": "2026-W53",
-      "fecha_utc": "2026-12-30T19:30:00Z",
-      "fecha_local": "2026-12-30",
-      "local": "Coventry City",
-      "visitante": "Brentford",
-      "opciones": [
-        "Gana Coventry City",
-        "Empate",
-        "Gana Brentford"
-      ]
-    },
-    {
-      "message_id": 764,
-      "id": "espn-401879193",
-      "tematica": "premier",
-      "tipo_deporte": "futbol",
-      "liga": "eng.1",
-      "competicion": "Premier League",
-      "semana": "2026-W53",
-      "fecha_utc": "2026-12-30T19:30:00Z",
-      "fecha_local": "2026-12-30",
-      "local": "Crystal Palace",
-      "visitante": "AFC Bournemouth",
-      "opciones": [
-        "Gana Crystal Palace",
-        "Empate",
-        "Gana AFC Bournemouth"
-      ]
-    },
-    {
-      "message_id": 765,
-      "id": "espn-401879191",
-      "tematica": "premier",
-      "tipo_deporte": "futbol",
-      "liga": "eng.1",
-      "competicion": "Premier League",
-      "semana": "2026-W53",
-      "fecha_utc": "2026-12-30T19:30:00Z",
-      "fecha_local": "2026-12-30",
-      "local": "Fulham",
-      "visitante": "Arsenal",
-      "opciones": [
-        "Gana Fulham",
-        "Empate",
-        "Gana Arsenal"
-      ]
-    },
-    {
-      "message_id": 766,
-      "id": "espn-401879188",
-      "tematica": "premier",
-      "tipo_deporte": "futbol",
-      "liga": "eng.1",
-      "competicion": "Premier League",
-      "semana": "2026-W53",
-      "fecha_utc": "2026-12-30T19:30:00Z",
-      "fecha_local": "2026-12-30",
-      "local": "Manchester United",
-      "visitante": "Sunderland",
-      "opciones": [
-        "Gana Manchester United",
-        "Empate",
-        "Gana Sunderland"
-      ]
-    },
-    {
-      "message_id": 767,
-      "id": "espn-401879187",
-      "tematica": "premier",
-      "tipo_deporte": "futbol",
-      "liga": "eng.1",
-      "competicion": "Premier League",
-      "semana": "2026-W53",
-      "fecha_utc": "2026-12-30T19:30:00Z",
-      "fecha_local": "2026-12-30",
-      "local": "Newcastle United",
-      "visitante": "Nottingham Forest",
-      "opciones": [
-        "Gana Newcastle United",
-        "Empate",
-        "Gana Nottingham Forest"
-      ]
-    },
-    {
-      "message_id": 768,
-      "id": "espn-401879194",
-      "tematica": "premier",
-      "tipo_deporte": "futbol",
-      "liga": "eng.1",
-      "competicion": "Premier League",
-      "semana": "2026-W53",
-      "fecha_utc": "2026-12-30T20:15:00Z",
-      "fecha_local": "2026-12-30",
-      "local": "Aston Villa",
-      "visitante": "Liverpool",
-      "opciones": [
-        "Gana Aston Villa",
-        "Empate",
-        "Gana Liverpool"
-      ]
-    },
-    {
-      "message_id": 769,
-      "id": "espn-401879189",
-      "tematica": "premier",
-      "tipo_deporte": "futbol",
-      "liga": "eng.1",
-      "competicion": "Premier League",
-      "semana": "2026-W53",
-      "fecha_utc": "2026-12-30T20:15:00Z",
-      "fecha_local": "2026-12-30",
-      "local": "Ipswich Town",
-      "visitante": "Chelsea",
-      "opciones": [
-        "Gana Ipswich Town",
-        "Empate",
-        "Gana Chelsea"
-      ]
-    },
     {
       "message_id": 770,
       "id": "espn-401879182",
@@ -429,6 +387,13 @@
     "euro-195",
     "espn-401879190",
     "espn-401879186",
-    "espn-401879192"
+    "espn-401879192",
+    "espn-401878730",
+    "espn-401879193",
+    "espn-401879191",
+    "espn-401879188",
+    "espn-401879187",
+    "espn-401879194",
+    "espn-401879189"
   ]
 }
