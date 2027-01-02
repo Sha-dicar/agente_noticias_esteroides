@@ -5,9 +5,9 @@
   "acumulado": {
     "global": {
       "aciertos": 3,
-      "fallos": 9,
+      "fallos": 10,
       "no_votados": 9,
-      "racha_actual": 2,
+      "racha_actual": 0,
       "mejor_racha": 2
     },
     "por_tematica": {
@@ -20,9 +20,9 @@
       },
       "premier": {
         "aciertos": 3,
-        "fallos": 8,
+        "fallos": 9,
         "no_votados": 9,
-        "racha_actual": 2,
+        "racha_actual": 0,
         "mejor_racha": 2
       },
       "resto": {
@@ -170,28 +170,22 @@
         "voto": "Gana Chelsea",
         "estado": "acierto",
         "linea": "Ipswich Town 0-4 Chelsea · Gana Chelsea ✅"
+      },
+      {
+        "id": "espn-401879182",
+        "semana": "2026-W53",
+        "tematica": "premier",
+        "competicion": "Premier League",
+        "local": "Leeds United",
+        "visitante": "Everton",
+        "marcador": "3-1",
+        "voto": "Empate",
+        "estado": "fallo",
+        "linea": "Leeds United 3-1 Everton · Empate ❌"
       }
     ]
   },
   "pendientes": [
-    {
-      "message_id": 770,
-      "id": "espn-401879182",
-      "tematica": "premier",
-      "tipo_deporte": "futbol",
-      "liga": "eng.1",
-      "competicion": "Premier League",
-      "semana": "2026-W53",
-      "fecha_utc": "2027-01-01T20:00:00Z",
-      "fecha_local": "2027-01-01",
-      "local": "Leeds United",
-      "visitante": "Everton",
-      "opciones": [
-        "Gana Leeds United",
-        "Empate",
-        "Gana Everton"
-      ]
-    },
     {
       "message_id": 771,
       "id": "espn-401878728",
@@ -394,6 +388,7 @@
     "espn-401879188",
     "espn-401879187",
     "espn-401879194",
-    "espn-401879189"
+    "espn-401879189",
+    "espn-401879182"
   ]
 }
